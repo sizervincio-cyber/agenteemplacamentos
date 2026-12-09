@@ -59,19 +59,19 @@ jobs:
       - name: Build e teste do buscador (navegador real contra um site FALSO, nao-root, somente leitura)
         run: |
           docker build -f Dockerfile.buscador -t "$IMAGEM_BUSCADOR:ci" .
-          mkdir -p ci/segredos ci/diagnostico
-          python -c "from tests import site_falso as s; import time; srv,url,c=s.iniciar(); open('ci/url','w').write(url); time.sleep(150)" &
-          for i in $(seq 1 20); do test -s ci/url && break || sleep 1; done
-          printf 'BI_USUARIO=%s\nBI_SENHA=%s\nBI_URL=%s\n' "robo@exemplo.invalid" "Sen#ha:Falsa=123" "$(cat ci/url)" > ci/segredos/bi.env
-          chmod 600 ci/segredos/bi.env
-          sudo chown -R 10001:10001 ci/segredos ci/diagnostico
+          mkdir -p cib/segredos cib/diagnostico
+          python -c "from tests import site_falso as s; import time; srv,url,c=s.iniciar(); open('cib/url','w').write(url); time.sleep(150)" &
+          for i in $(seq 1 20); do test -s cib/url && break || sleep 1; done
+          printf 'BI_USUARIO=%s\nBI_SENHA=%s\nBI_URL=%s\n' "robo@exemplo.invalid" "Sen#ha:Falsa=123" "$(cat cib/url)" > cib/segredos/bi.env
+          chmod 600 cib/segredos/bi.env
+          sudo chown -R 10001:10001 cib/segredos cib/diagnostico
           docker run --rm --network host --read-only --tmpfs /tmp:size=256m --shm-size 256m --cap-drop ALL \
-            --security-opt no-new-privileges:true -v "$PWD/ci/segredos:/segredos:ro" -v "$PWD/ci/diagnostico:/diagnostico" \
-            "$IMAGEM_BUSCADOR:ci" | tee ci/saida.txt
-          grep -q "RESULTADO login=ok captcha=False" ci/saida.txt
-          grep -q "QUANTIDADE DE REGISTROS" ci/saida.txt
-          ! grep -R -q -e "Sen#ha:Falsa=123" -e "SINT0000" -e "robo@exemplo.invalid" ci/saida.txt ci/diagnostico/mapa.json
-          test -s ci/diagnostico/exportar_excel.png
+            --security-opt no-new-privileges:true -v "$PWD/cib/segredos:/segredos:ro" -v "$PWD/cib/diagnostico:/diagnostico" \
+            "$IMAGEM_BUSCADOR:ci" | tee cib/saida.txt
+          grep -q "RESULTADO login=ok captcha=False" cib/saida.txt
+          grep -q "QUANTIDADE DE REGISTROS" cib/saida.txt
+          if grep -R -q -e "Sen#ha:Falsa=123" -e "SINT0000" -e "robo@exemplo.invalid" cib/saida.txt cib/diagnostico/mapa.json; then echo "VAZAMENTO na saida do buscador"; exit 1; fi
+          test -s cib/diagnostico/exportar_excel.png
       - name: Publicar no GHCR
         if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || github.ref == 'refs/heads/main'
         run: |
