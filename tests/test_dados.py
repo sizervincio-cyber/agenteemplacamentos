@@ -224,3 +224,41 @@ def test_exportacao_respeita_limite_e_mascara(base_sintetica):
     assert len(linhas) == 10
     idx = [c["sql"] for c in cab].index("chassi")
     assert all("*" in l[idx] for l in linhas)
+
+
+# ------------------------------------------------ todas as colunas do export
+
+def test_todas_as_colunas_do_export_chegam_ao_portal(tmp_path):
+    """O export real tem colunas que o portal nao conhece: nenhuma pode ser perdida."""
+    from tests.sintetico import CABECALHO, gerar_xlsx, linha_sintetica, T1
+    from portal.skill_ref import carregar_skill
+    extras = [f"CAMPO EXTRA {i:02d}" for i in range(1, 21)] + ["CPF CNPJ", "Chassis Enriquecidos", "Combustível (Nº)"]
+    cab = CABECALHO + extras
+    linhas = []
+    for i in range(1, 11):
+        l = linha_sintetica(i)
+        l.update({c: f"v{i}-{n}" for n, c in enumerate(extras)})
+        l["CPF CNPJ"], l["Chassis Enriquecidos"] = f"000{i}00011", "SIM"
+        linhas.append(l)
+    dados = tmp_path / "dados"
+    arq = gerar_xlsx(tmp_path / "c.xlsx", linhas, cab)
+    carregar_skill().atualizar(dados, [arq], esperado=10, fonte_atualizada="01/12/2026", agora=T1)
+
+    b = Base(dados)
+    originais = [c["original"] for c in b.colunas()]
+    assert originais == cab, "ordem e nomes dos cabecalhos devem ser preservados"
+
+    r = b.novos({"carga": "todas"}, por=50)
+    assert [c["original"] for c in r["colunas"]] == cab
+    for l in r["linhas"]:
+        assert all(c["sql"] in l for c in r["colunas"])
+    assert any(l["campo_extra_07"].startswith("v") for l in r["linhas"])
+    assert all("*" in l["cpf_cnpj"] for l in r["linhas"])            # sensivel desconhecida: mascarada
+    assert all(l["chassis_enriquecidos"] == "SIM" for l in r["linhas"])  # flag nao sensivel: intacta
+
+    cabecalho, linhas_exp = b.exportar({"carga": "todas"})
+    assert [c["original"] for c in cabecalho] == cab
+    assert all(len(l) == len(cab) for l in linhas_exp)
+
+    completa = b.revelar(r["linhas"][0]["_id"])
+    assert {c["sql"] for c in r["colunas"]} <= set(completa)
