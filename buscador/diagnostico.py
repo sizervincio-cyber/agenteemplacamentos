@@ -30,9 +30,36 @@ _JS_ESTRUTURA = """() => {
       .map(e => (e.innerText || '').trim()).filter(t => t && t.length <= 40 && !t.includes('\\n')))].slice(0, 80),
     avisos: [...document.querySelectorAll('[role=alert],.alert,.toast,.invalid-feedback,.error,.text-danger,.swal2-popup,.v-snack__content,.Vue-Toastification__toast')]
       .filter(vis).map(txt).filter(Boolean).slice(0, 10),
-    aria: [...new Set([...document.querySelectorAll('[aria-label]')].filter(vis)
-      .map(e => (e.getAttribute('role') || e.tagName.toLowerCase()) + ':' + (e.getAttribute('aria-label') || '').trim())
-      .filter(t => t.length <= 80))].slice(0, 150),
+    aria: (() => {
+      const todos = [...new Set([...document.querySelectorAll('[aria-label]')].filter(vis)
+        .map(e => (e.getAttribute('role') || e.tagName.toLowerCase()) + ':' + (e.getAttribute('aria-label') || '').trim())
+        .filter(t => t.length <= 80))];
+      const dado = (t) => /^(option|listitem|listbox|svg|group):/.test(t);
+      return [...todos.filter(t => !dado(t)), ...todos.filter(dado)].slice(0, 150);
+    })(),
+    visuais: (() => {                                  // visuais do Power BI: tipo, rotulo, caixa; nunca texto de tabela
+      const rx = /\\b[A-Z0-9]{17}\\b|\\b[A-Z]{3}[0-9][A-Z0-9][0-9]{2}\\b/;
+      return [...document.querySelectorAll('visual-container, visual-container-modern, .visual-container, .visualContainer')].slice(0, 60).map(e => {
+        const r = e.getBoundingClientRect(), dentro = e.querySelector('[class*="visual-"]');
+        const tabela = e.querySelector('[role=grid],[role=table],[role=gridcell],.tableEx,.pivotTable,table');
+        const aria = e.getAttribute('aria-label') || (e.querySelector('[aria-label]') || {getAttribute: () => ''}).getAttribute('aria-label') || '';
+        const t = tabela ? '' : (e.innerText || '').trim().slice(0, 40);
+        return {classe: ((dentro && typeof dentro.className === 'string' ? dentro.className : '').split(/\\s+/).filter(c => c.startsWith('visual')).slice(0, 2).join('.')),
+                aria: aria.slice(0, 60), caixa: [r.x, r.y, r.width, r.height].map(Math.round), texto: rx.test(t) ? '' : t};
+      });
+    })(),
+    esboco: (() => {                                   // arvore rasa do DOM: tag#id.classe [role/aria/title] (visivel?)
+      const out = [], vis2 = (e) => (e.offsetWidth || e.offsetHeight) ? '' : ' (oculto)';
+      const walk = (e, d) => {
+        if (out.length >= 150 || d > 6 || ['SCRIPT', 'STYLE', 'PATH', 'SVG', 'NOSCRIPT'].includes(e.tagName.toUpperCase())) return;
+        const c = (typeof e.className === 'string' ? e.className : '').split(/\\s+/).filter(Boolean).slice(0, 2).join('.');
+        const meta = ['role', 'aria-label', 'title', 'href'].map(a => e.getAttribute(a) ? a + '=' + e.getAttribute(a).split('?')[0].slice(0, 30) : '').filter(Boolean).join(' ');
+        out.push((' '.repeat(d) + e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (c ? '.' + c : '') + (meta ? ' [' + meta + ']' : '') + vis2(e)).slice(0, 160));
+        [...e.children].forEach(ch => walk(ch, d + 1));
+      };
+      if (document.body) walk(document.body, 0);
+      return out;
+    })(),
     linhas_texto: (() => {
       const out = [], w = document.createTreeWalker(document.body || document, NodeFilter.SHOW_TEXT);
       const celula = 'td,[role=gridcell],[role=cell],[role=rowheader]';
@@ -64,6 +91,8 @@ def _estrutura(page, segredos):
             "links": [curto(t) for t in e["links"]], "linhas_tabela": e["linhas_tabela"],
             "avisos": [curto(t) for t in e["avisos"]], "clicaveis": [curto(t) for t in e["clicaveis"]],
             "aria": [curto(t) for t in e["aria"]], "linhas_texto": [curto(t) for t in e["linhas_texto"]],
+            "esboco": [l[:160] for l in e["esboco"]] if fr == page.main_frame else [],
+            "visuais": e["visuais"],
             "inputs": [{k: curto(v) for k, v in i.items()} for i in e["inputs"]],
             "rotulos": extrair_rotulos(linhas, ROTULOS),
             "fontes": [url_publica(f) for f in e["fontes"] if f.startswith("http")],
@@ -77,12 +106,13 @@ def _juntar(etapa, quadros, segredos):
     """Achata os quadros (iframes) numa etapa so, preservando de onde veio cada coisa."""
     e = {"etapa": etapa, "url": quadros[0]["url"] if quadros else "", "quadros": len(quadros),
          "titulo": quadros[0]["titulo"] if quadros else ""}
-    for campo in ("titulos", "botoes", "links", "inputs", "avisos", "clicaveis", "aria", "linhas_texto"):
+    for campo in ("titulos", "botoes", "links", "inputs", "avisos", "clicaveis", "aria", "linhas_texto", "esboco"):
         e[campo] = [x for q in quadros for x in q[campo]]
     e["rotulos"] = {k: v for q in quadros for k, v in q["rotulos"].items()}
     e["linhas_tabela"] = sum(q["linhas_tabela"] for q in quadros)
     e["iframes"] = [q["url"] for q in quadros[1:]]
     e["fontes_externas"] = sorted({f for q in quadros for f in q["fontes"]})
+    e["visuais"] = [v for q in quadros for v in q["visuais"]]
     e["captcha"] = any(q["captcha"] for q in quadros)
     return json.loads(ocultar(json.dumps(e, ensure_ascii=False), segredos))
 
@@ -116,6 +146,19 @@ def _clicar_texto(page, padrao, espera_s=30, cliques=None, etapa=""):
             except Exception:
                 continue
         page.wait_for_timeout(1000)
+    return False
+
+
+def _clicar_icone_caminhao(page, cliques):
+    """Menu lateral externo e so de icones: tenta o icone de caminhao (classe/aria/title contendo truck ou caminh)."""
+    alvo = page.main_frame.locator('[class*="truck" i], [aria-label*="caminh" i], [title*="caminh" i]').first
+    try:
+        if alvo.count():
+            cliques.append({"etapa": "menu_caminhoes", "alvo": curto(alvo.evaluate(_JS_ALVO))})
+            alvo.click(timeout=5000, force=True)
+            return True
+    except Exception:
+        pass
     return False
 
 
@@ -187,7 +230,8 @@ def diagnosticar(cred, saida, args_navegador=None, tempo_ms=45000):
                 if resultado["login"] != "sem_resposta":
                     resultado["login"] = "falhou" if falhou else "ok"
                 if not falhou:
-                    if _clicar_texto(page, r"caminh", cliques=resultado["cliques"], etapa="menu_caminhoes"):
+                    if _clicar_icone_caminhao(page, resultado["cliques"]) or _clicar_texto(
+                            page, r"caminh", cliques=resultado["cliques"], etapa="menu_caminhoes"):
                         _assentar(page, tempo_ms)
                         registrar(page, "menu_caminhoes")
                         if _clicar_texto(page, r"exportar\s*excel", cliques=resultado["cliques"], etapa="exportar_excel"):

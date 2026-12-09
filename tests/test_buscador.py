@@ -173,3 +173,20 @@ def test_mapa_traz_aria_labels_linhas_de_texto_e_cliques_sem_celulas_de_tabela(s
     assert not any("SINT" in l or "SIN1A01" in l for l in texto)               # celula de tabela, nunca
     assert any("Caminhões" in c["alvo"] for c in r["cliques"]) and r["cliques"][0]["etapa"] == "menu_caminhoes"
     assert all("?" not in c["alvo"] for c in r["cliques"])
+
+
+def test_mapa_traz_o_esboco_do_dom_externo_para_achar_menus_so_de_icone(site, tmp_path):
+    url, _ = site
+    r = rodar(url, tmp_path)
+    esboco = {e["etapa"]: e for e in r["etapas"]}["apos_login"]["esboco"]
+    assert any(l.strip().startswith("div#nav") for l in esboco) and any("#m" in l and "button" in l for l in esboco)
+    assert all(len(l) <= 160 for l in esboco) and len(esboco) <= 160
+
+
+def test_mapa_lista_visuais_do_power_bi_sem_texto_de_tabela(site, tmp_path):
+    url, _ = site
+    r = rodar(url, tmp_path)
+    etapas = {e["etapa"]: e for e in r["etapas"]}
+    v = etapas["apos_login"]["visuais"]
+    assert any(x["classe"].startswith("visual-actionButton") and x["aria"] == "Menu da pagina" and len(x["caixa"]) == 4 for x in v)
+    assert "SINT" not in json.dumps(etapas["exportar_excel"]["visuais"])

@@ -12,9 +12,10 @@ LOGIN = """<!doctype html><html><head><title>Entrar</title></head><body><h1>Aces
 <form method="post" action="/login"><label for="u">E-mail</label><input id="u" name="usuario" type="text" value="">
 <label for="s">Senha</label><input id="s" name="senha" type="password"><button type="submit">Entrar</button></form></body></html>"""
 
-DASH = """<!doctype html><html><head><title>Dashboard</title></head><body><h1>Painel Truck</h1><div id="nav"></div>
+DASH = """<!doctype html><html><head><title>Dashboard</title></head><body><h1>Painel Truck</h1><div id="nav"></div><div class="visual-container" aria-label="Menu da pagina"><div class="visual-actionButton menu">menu</div></div><i class="fa fa-truck" id="ic" title="x"></i>
 <script>setTimeout(()=>{document.getElementById('nav').innerHTML='<div style="cursor:pointer" id="m" role="button" aria-label="Caminh\\u00f5es">Caminh\\u00f5es</div><div id="sub" hidden><div style="cursor:pointer" id="e">EXPORTAR EXCEL</div></div>';
 document.getElementById('m').onclick=()=>{document.getElementById('sub').hidden=false};
+document.getElementById('ic').onclick=()=>{document.getElementById('sub').hidden=false};
 document.getElementById('e').onclick=()=>{location.href='/dashboard-truck/exportar?token=SEGREDO'}},2000)</script></body></html>"""
 
 EXPORTAR = """<!doctype html><html><head><title>Exportar</title></head><body><h1>EXPORTAR EXCEL</h1>
