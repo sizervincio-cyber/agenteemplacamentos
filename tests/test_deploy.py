@@ -80,3 +80,16 @@ def test_script_de_snapshot_so_escreve_na_pasta_do_projeto():
     assert "/opt/agenteemplacamentos/dados" in sh and "--delete" not in sh
     for outro in OUTROS:
         assert f"/opt/{outro}" not in sh and f"/var/www/{outro}" not in sh
+
+
+def test_pasta_de_logs_pertence_ao_usuario_do_portal():
+    # sem isto o volume /logs nasce do root e o portal (uid 10001, rootfs somente leitura) nao grava auditoria
+    assert "USER 10001:10001" in DOCKERFILE
+    ordem = DOCKERFILE.index
+    assert "mkdir -p /logs" in DOCKERFILE and "chown 10001:10001 /logs" in DOCKERFILE
+    assert ordem("chown 10001:10001 /logs") < ordem("USER 10001:10001")
+
+
+def test_volume_de_logs_novo_para_nascer_com_o_dono_certo():
+    # volume nomeado so herda o dono da imagem na criacao; o antigo (root) nao pode ser reaproveitado
+    assert "agenteemplacamentos_logs" not in COMPOSE["volumes"]

@@ -22,16 +22,22 @@ jobs:
           python -I -m pytest -q
       - name: Build
         run: docker build -t "$IMAGEM:ci" .
-      - name: Teste de fumaca do conteiner
+      - name: Teste de fumaca do conteiner (volume de logs real + login)
         run: |
+          docker volume create auditoria_ci
           docker run -d --name portal -p 18765:8765 \
-            -e PORTAL_DADOS=/dados -e PORTAL_LOG_DIR=/tmp \
+            -e PORTAL_DADOS=/dados -e PORTAL_LOG_DIR=/logs \
             -e PORTAL_SENHA_HASH_B64="$(python -c "import base64;from portal.seguranca import gerar_hash_senha as g;print(base64.b64encode(g('senha-de-teste-ci',1000).encode()).decode())")" \
             -e PORTAL_SEGREDO="$(python -c 'import secrets;print(secrets.token_urlsafe(48))')" \
-            --read-only --tmpfs /tmp --cap-drop ALL "$IMAGEM:ci"
+            -v auditoria_ci:/logs --read-only --tmpfs /tmp --cap-drop ALL "$IMAGEM:ci"
           for i in $(seq 1 20); do curl -fs http://127.0.0.1:18765/api/saude && break || sleep 1; done
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18765/api/painel)" = "401"
           test "$(docker inspect -f '{{.Config.User}}' portal)" != ""
+          # senha errada tem de dar 401 (nao 500) e a certa 200: prova que o usuario nao-root grava a auditoria em /logs
+          H='X-Portal: 1'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" -H 'Content-Type: application/json' -d '{"senha":"errada"}' http://127.0.0.1:18765/api/login)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" -H 'Content-Type: application/json' -d '{"senha":"senha-de-teste-ci"}' http://127.0.0.1:18765/api/login)" = "200"
+          docker exec portal sh -c 'test -s /logs/auditoria.jsonl'
           docker logs portal | tail -5
       - name: Publicar no GHCR
         if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || github.ref == 'refs/heads/main'

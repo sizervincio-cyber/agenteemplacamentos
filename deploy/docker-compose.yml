@@ -17,7 +17,7 @@ services:
       PORTAL_COOKIE_SEGURO: "0"   # acesso por tunel em http://127.0.0.1; com HTTPS publico, trocar para "1"
     volumes:
       - /opt/agenteemplacamentos/dados:/dados:ro
-      - agenteemplacamentos_logs:/logs
+      - agenteemplacamentos_auditoria:/logs
     ports:
       - "127.0.0.1:18765:8765"
     networks:
@@ -38,5 +38,5 @@ networks:
     name: agenteemplacamentos_net
 
 volumes:
-  agenteemplacamentos_logs:
-    name: agenteemplacamentos_logs
+  agenteemplacamentos_auditoria:
+    name: agenteemplacamentos_auditoria

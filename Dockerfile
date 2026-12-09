@@ -12,6 +12,9 @@ RUN pip install -r requirements-prod.txt
 COPY portal ./portal
 COPY skill ./skill
 
+# Pasta da auditoria: precisa pertencer ao usuario do portal, senao o volume nasce do root e o login quebra.
+RUN mkdir -p /logs && chown 10001:10001 /logs
+
 USER 10001:10001
 EXPOSE 8765
 

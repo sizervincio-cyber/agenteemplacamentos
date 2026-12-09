@@ -315,3 +315,34 @@ def test_hash_base64_invalido_nao_sobe(monkeypatch, tmp_path):
     monkeypatch.setenv("PORTAL_SEGREDO", "x" * 40)
     with pytest.raises(RuntimeError, match="hash"):
         config_do_ambiente()
+
+
+# ------------------------------------------------- auditoria que nao consegue gravar (bug real do deploy)
+# No servidor a pasta de logs nasceu do root e o usuario do portal nao conseguia gravar: o login dava 500 mesmo
+# com a senha certa. Login nao pode depender do log; ja o acesso a dado pessoal (revelar/exportar) nao pode
+# acontecer sem registro.
+
+@pytest.fixture
+def cliente_log_quebrado(base_sintetica, tmp_path):
+    arquivo = tmp_path / "arquivo-comum"
+    arquivo.write_text("x")  # um arquivo no lugar de pasta: qualquer gravacao em baixo dele falha
+    cfg = Config(dados=base_sintetica["dados"], senha_hash=gerar_hash_senha(SENHA, 1000), segredo="s" * 48,
+                 log_dir=arquivo / "logs")
+    with TestClient(criar_app(cfg), raise_server_exceptions=False) as c:
+        yield c
+
+
+def test_login_funciona_mesmo_se_o_log_nao_grava(cliente_log_quebrado):
+    c = cliente_log_quebrado
+    assert c.post("/api/login", json={"senha": "errada"}, headers=H).status_code == 401
+    assert c.post("/api/login", json={"senha": SENHA}, headers=H).status_code == 200
+    assert c.get("/api/painel").status_code == 200
+
+
+def test_revelar_e_exportar_recusam_se_o_log_nao_grava(cliente_log_quebrado):
+    c = cliente_log_quebrado
+    assert c.post("/api/login", json={"senha": SENHA}, headers=H).status_code == 200
+    r = c.post("/api/revelar/1", headers=H)
+    assert r.status_code == 503 and "auditoria" in r.json()["detail"]
+    r = c.get("/api/exportar.csv")
+    assert r.status_code == 503

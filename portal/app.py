@@ -12,6 +12,7 @@ import io
 import json
 import logging
 import os
+import sys
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -103,19 +104,27 @@ class Auditoria:
         self.arquivo = Path(pasta) / "auditoria.jsonl"
         self._trava = threading.Lock()
 
-    def registrar(self, evento, ip, **detalhe):
+    def registrar(self, evento, ip, *, obrigatorio=False, **detalhe):
+        """Grava o evento. Se nao conseguir: eventos de acesso (login) seguem e avisam no stderr; os que entregam
+        dado pessoal (obrigatorio=True) sao recusados com 503, porque nao pode haver acesso sem registro."""
         linha = json.dumps({"quando": dt.datetime.now().isoformat(timespec="seconds"), "evento": evento,
                             "ip": ip, **detalhe}, ensure_ascii=False)
-        with self._trava:
-            self.arquivo.parent.mkdir(parents=True, exist_ok=True)
-            novo = not self.arquivo.exists()
-            with open(self.arquivo, "a", encoding="utf-8") as f:
-                f.write(linha + "\n")
-            if novo:
-                try:
-                    os.chmod(self.arquivo, 0o600)
-                except OSError:
-                    pass
+        try:
+            with self._trava:
+                self.arquivo.parent.mkdir(parents=True, exist_ok=True)
+                novo = not self.arquivo.exists()
+                with open(self.arquivo, "a", encoding="utf-8") as f:
+                    f.write(linha + "\n")
+                if novo:
+                    try:
+                        os.chmod(self.arquivo, 0o600)
+                    except OSError:
+                        pass
+        except OSError as exc:
+            sys.stderr.write(f"AUDITORIA INDISPONIVEL ({type(exc).__name__}) ao registrar '{evento}'. "
+                             f"Confira o dono e a permissao de {self.arquivo.parent}.\n")
+            if obrigatorio:
+                raise HTTPException(status_code=503, detail="auditoria indisponivel; operacao recusada") from exc
 
 
 class LoginIn(BaseModel):
@@ -256,7 +265,7 @@ def criar_app(config):
         linha = base.revelar(id_linha)
         if linha is None:
             raise HTTPException(status_code=404, detail="registro nao encontrado")
-        audit.registrar("revelar", ip, id_linha=id_linha)  # falha ao auditar => 500 e nada e entregue
+        audit.registrar("revelar", ip, obrigatorio=True, id_linha=id_linha)  # sem registro, nada e entregue
         return linha
 
     @app.get("/api/exportar.csv", dependencies=[Depends(exigir_login)])
@@ -266,7 +275,7 @@ def criar_app(config):
             raise HTTPException(status_code=429, detail="limite de exportacoes por minuto")
         f = _filtros(request, FILTROS_LINHA)
         cols, linhas = base.exportar(f, config.limite_export)
-        audit.registrar("exportar", ip, linhas=len(linhas), busca=bool(f.get("q")),
+        audit.registrar("exportar", ip, obrigatorio=True, linhas=len(linhas), busca=bool(f.get("q")),
                         filtros={k: v for k, v in f.items() if k != "q"})
         buf = io.StringIO()
         w = csv.writer(buf, delimiter=";")
