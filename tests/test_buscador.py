@@ -202,3 +202,117 @@ def test_menu_so_no_relatorio_abre_o_icone_do_canto_e_acha_exportar_excel(tmp_pa
     assert etapas == ["login", "apos_login", "menu_caminhoes", "menu_relatorio", "exportar_excel"]
     assert r["erro"] is None and r["cliques"][0]["etapa"] == "menu_relatorio"
     assert r["etapas"][-1]["rotulos"]["QUANTIDADE DE REGISTROS"] == "24.103"
+
+
+# ------------------------------------------------------------------ leitura e validacao dos cards (puro)
+
+from buscador.mapa import ler_cartoes, validar_cartoes  # noqa: E402
+
+CARTOES_OK = [
+    "QUANTIDADE DE REGISTROS: 24.103",
+    "ÚLTIMA ATUALIZAÇÃO: 02/12/2026",
+    "PERÍODO SELECIONADO: 01/08/2021 A 08/12/2026",
+    "Pré-Filtros realizados: Apenas PJ e PF | Caminhão | Segmentos Pesados e Semi-Pesados",
+    "Chassis Enriquecidos\nSIM",
+]
+
+
+def test_cartoes_lidos_do_texto_da_pagina():
+    c = ler_cartoes(CARTOES_OK)
+    assert c == {"esperado": 24103, "fonte_atualizada": "02/12/2026", "periodo": "01/08/2021 A 08/12/2026",
+                 "prefiltros": "Apenas PJ e PF | Caminhão | Segmentos Pesados e Semi-Pesados", "chassis_enriquecidos": "SIM"}
+    assert validar_cartoes(c) is None
+
+
+def test_cartoes_ausentes_viram_erro_de_leitura_e_nao_chute():
+    c = ler_cartoes(["ÚLTIMA ATUALIZAÇÃO: 02/12/2026"])
+    assert validar_cartoes(c)[0] == "leitura"
+
+
+@pytest.mark.parametrize("mexer", [
+    lambda t: [x.replace("Caminhão", "Ônibus") for x in t],
+    lambda t: [x.replace("Apenas PJ e PF", "Todos") for x in t],
+    lambda t: [x.replace("SIM", "NÃO") for x in t],
+])
+def test_prefiltro_ou_chassis_diferente_barra_a_exportacao(mexer):
+    r = validar_cartoes(ler_cartoes(mexer(CARTOES_OK)))
+    assert r is not None and r[0] == "prefiltro_diferente"
+
+
+# ------------------------------------------------------------------ exportacao (robo completo contra o site falso)
+
+import zipfile  # noqa: E402
+
+from buscador.exportar import exportar  # noqa: E402
+
+
+def exportar_em(url, tmp_path, senha=site_falso.SENHA):
+    cred = {"usuario": site_falso.USUARIO, "senha": senha, "url": url}
+    destino = tmp_path / "entrada"
+    destino.mkdir(exist_ok=True)
+    r = exportar(cred, destino, tmp_path / "saida", args_navegador=["--no-sandbox"], tempo_ms=15000, espera_download_s=20)
+    return r, destino
+
+
+def arquivos(destino):
+    return sorted(p.name for p in destino.iterdir())
+
+
+def test_exportacao_baixa_o_xlsx_e_grava_o_sidecar_para_o_coletor(tmp_path):
+    srv, url, chamadas = site_falso.iniciar(exportacao=True)
+    try:
+        r, destino = exportar_em(url, tmp_path)
+    finally:
+        srv.shutdown()
+    assert r["ok"] is True, r
+    nomes = arquivos(destino)
+    xlsx = [n for n in nomes if n.endswith(".xlsx")]
+    assert len(xlsx) == 1 and nomes == sorted([xlsx[0], xlsx[0] + ".json"])      # nada de arquivo parcial sobrando
+    assert zipfile.is_zipfile(destino / xlsx[0])
+    meta = json.loads((destino / (xlsx[0] + ".json")).read_text(encoding="utf-8"))
+    assert meta == {"esperado": 24103, "fonte_atualizada": "02/12/2026", "periodo": "01/08/2021 A 08/12/2026"}
+    assert chamadas["downloads"] == ["layout"] and chamadas["login"] == 1
+    assert site_falso.SENHA not in json.dumps(r, ensure_ascii=False)
+    assert r["esperado"] == 24103 and r["arquivo"] == xlsx[0]
+
+
+def test_exportacao_funciona_quando_os_tres_pontos_nao_tem_rotulo(tmp_path):
+    srv, url, chamadas = site_falso.iniciar(exportacao=True, mais_sem_rotulo=True)
+    try:
+        r, destino = exportar_em(url, tmp_path)
+    finally:
+        srv.shutdown()
+    assert r["ok"] is True, r
+
+
+def test_falha_do_powerbi_tenta_aba_nova_e_depois_dados_resumidos(tmp_path):
+    srv, url, chamadas = site_falso.iniciar(exportacao=True, falhas_export=2)
+    try:
+        r, destino = exportar_em(url, tmp_path)
+    finally:
+        srv.shutdown()
+    assert r["ok"] is True, r
+    assert chamadas["downloads"] == ["layout", "layout", "resumido"]
+    assert [t["ok"] for t in r["tentativas"]] == [False, False, True]
+    assert chamadas["login"] == 1                      # a sessao e reaproveitada: uma unica tentativa de login
+
+
+def test_tres_falhas_nao_deixam_arquivo_nem_sidecar(tmp_path):
+    srv, url, chamadas = site_falso.iniciar(exportacao=True, falhas_export=9)
+    try:
+        r, destino = exportar_em(url, tmp_path)
+    finally:
+        srv.shutdown()
+    assert r["ok"] is False and r["categoria"] == "download"
+    assert "criar o arquivo" in r["motivo"]
+    assert arquivos(destino) == [] and len(chamadas["downloads"]) == 3
+
+
+def test_prefiltro_diferente_aborta_antes_de_baixar(tmp_path):
+    srv, url, chamadas = site_falso.iniciar(exportacao=True, prefiltro="Todos | Onibus")
+    try:
+        r, destino = exportar_em(url, tmp_path)
+    finally:
+        srv.shutdown()
+    assert r["ok"] is False and r["categoria"] == "prefiltro_diferente"
+    assert chamadas["downloads"] == [] and arquivos(destino) == []

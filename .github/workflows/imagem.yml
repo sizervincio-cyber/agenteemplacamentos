@@ -72,6 +72,23 @@ jobs:
           grep -q "QUANTIDADE DE REGISTROS" cib/saida.txt
           if grep -R -q -e "Sen#ha:Falsa=123" -e "SINT0000" -e "robo@exemplo.invalid" cib/saida.txt cib/diagnostico/mapa.json; then echo "VAZAMENTO na saida do buscador"; exit 1; fi
           test -s cib/diagnostico/exportar_excel.png
+      - name: Teste da exportacao no container do buscador (download real num container somente leitura)
+        run: |
+          mkdir -p cie/segredos cie/diagnostico cie/entrada
+          python -c "from tests import site_falso as s; import time; srv,url,c=s.iniciar(exportacao=True); open('cie/url','w').write(url); time.sleep(240)" &
+          for i in $(seq 1 20); do test -s cie/url && break || sleep 1; done
+          printf 'BI_USUARIO=%s\nBI_SENHA=%s\nBI_URL=%s\n' "robo@exemplo.invalid" "Sen#ha:Falsa=123" "$(cat cie/url)" > cie/segredos/bi.env
+          chmod 600 cie/segredos/bi.env
+          sudo chown -R 10001:10001 cie/segredos cie/diagnostico cie/entrada
+          docker run --rm --network host --read-only --tmpfs /tmp:size=256m --shm-size 256m --cap-drop ALL \
+            --security-opt no-new-privileges:true -v "$PWD/cie/segredos:/segredos:ro" -v "$PWD/cie/diagnostico:/diagnostico" \
+            -v "$PWD/cie/entrada:/entrada" -e BUSCADOR_DESTINO=/entrada \
+            "$IMAGEM_BUSCADOR:buscador-ci" python3 -m buscador exportar | tee cie/saida.txt
+          grep -q "EXPORTACAO ok=True" cie/saida.txt
+          sudo ls -la cie/entrada
+          test "$(sudo find cie/entrada -name 'emplacamentos_*.xlsx' | wc -l)" = 1
+          test "$(sudo find cie/entrada -name 'emplacamentos_*.xlsx.json' | wc -l)" = 1
+          if sudo grep -R -q -e "Sen#ha:Falsa=123" -e "robo@exemplo.invalid" -e "SINT0000" cie/saida.txt cie/diagnostico; then echo "VAZAMENTO"; exit 1; fi
       - name: Publicar no GHCR
         if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || github.ref == 'refs/heads/main'
         run: |

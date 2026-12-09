@@ -61,20 +61,25 @@ services:
     cpus: 0.5
     pids_limit: 64
 
-  # Robo com navegador sem tela: UNICO servico com internet. Rede propria (nao enxerga o portal), sem porta,
-  # sem acesso a dados nem a entrada. Le a credencial de /segredos/bi.env (somente leitura) e, por ora, so
-  # MAPEIA as telas do site (diagnostico) em /diagnostico. Roda sob demanda: restart "no".
+  # buscador: UNICO servico com internet (rede propria, sem ver o portal) e SEM acesso a base (/dados).
+  # Le a credencial de /segredos/bi.env (somente leitura), roda 1x por dia a partir de BUSCADOR_HORARIO (Brasilia),
+  # exporta a tabela do BI e deixa <arquivo>.xlsx + .json em /entrada. Quem valida e grava e o coletor (sem rede).
+  # Mapa/fotos desfocadas e estado da agenda ficam em /diagnostico.
   buscador:
     image: ghcr.io/sizervincio-cyber/agenteemplacamentos:buscador
     container_name: agenteemplacamentos-buscador
-    restart: "no"
-    command: ["python3", "-m", "buscador", "diagnostico"]
+    restart: unless-stopped
+    command: ["python3", "-m", "buscador", "agendar"]
     environment:
       BI_CREDENCIAIS: /segredos/bi.env
       BUSCADOR_SAIDA: /diagnostico
+      BUSCADOR_DESTINO: /entrada
+      BUSCADOR_HORARIO: "06:30"
+      BUSCADOR_AO_INICIAR: "1"
     volumes:
       - /opt/agenteemplacamentos/segredos:/segredos:ro
       - /opt/agenteemplacamentos/diagnostico:/diagnostico
+      - /opt/agenteemplacamentos/entrada:/entrada
     networks:
       - agenteemplacamentos_saida
     depends_on:

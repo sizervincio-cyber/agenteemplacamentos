@@ -48,8 +48,47 @@ DASH_PBI = """<!doctype html><html><head><title>Dashboard</title></head><body><h
 '<div style="cursor:pointer" id="e">EXPORTAR EXCEL</div>';document.getElementById('e').onclick=()=>{location.href='/dashboard-truck/exportar?token=SEGREDO'}}</script></body></html>"""
 
 
-def iniciar(com_captcha=False, spa=False, menu_pbi=False):
-    chamadas = {"login": 0}
+# Pagina de exportacao estilo Power BI: cards, tabela com "..." que so aparece ao passar o mouse, menu, dialogo e download.
+def exportar_pbi(prefiltro, mais_sem_rotulo):
+    mais = ('<div id="mais" style="position:absolute;right:8px;top:6px;cursor:pointer">&bull;&bull;&bull;</div>'
+            if mais_sem_rotulo else
+            '<button id="mais" aria-label="Mais op&ccedil;&otilde;es" style="position:absolute;right:8px;top:6px">...</button>')
+    return """<!doctype html><html><head><title>Exportar</title><style>#mais{display:none}#tab:hover #mais{display:block}
+.vc{position:absolute}</style></head><body><h1>EXPORTAR EXCEL</h1>
+<div class="visual-container vc" style="left:29px;top:95px;width:431px;height:58px"><div class="visual-card" aria-label="QUANTIDADE DE REGISTROS: 24.103.">QUANTIDADE DE REGISTROS: 24.103</div></div>
+<div class="visual-container vc" style="left:853px;top:43px;width:243px;height:34px"><div class="visual-card" aria-label="ULTIMA ATUALIZACAO">&Uacute;LTIMA ATUALIZA&Ccedil;&Atilde;O: 02/12/2026</div></div>
+<div class="visual-container vc" style="left:793px;top:16px;width:327px;height:34px"><div class="visual-card" aria-label="PERIODO">PER&Iacute;ODO SELECIONADO: 01/08/2021 A 08/12/2026</div></div>
+<div class="visual-container vc" style="left:477px;top:95px;width:166px;height:57px"><div class="visual-slicer" aria-label="Limpar sele&ccedil;&otilde;es">Chassis Enriquecidos<br>SIM</div></div>
+<div class="visual-container vc" style="left:19px;top:160px;width:725px;height:38px"><div class="visual-card" aria-label="ROTULO_PREFILTRO">Pr&eacute;-Filtros realizados: %s</div></div>
+<div class="visual-container vc" id="tab" style="left:28px;top:201px;width:900px;height:300px"><div class="visual-tableEx" aria-label="TABELA DE EXPORTA&Ccedil;&Atilde;O " style="position:relative;height:300px">%s
+<table><tr><th>CHASSI</th><th>PLACA</th></tr><tr><td>SINT0000000000001</td><td>SIN1A01</td></tr></table></div></div>
+<div id="menu" hidden style="position:absolute;left:800px;top:230px"><div id="exp" style="cursor:pointer">Exportar dados</div></div>
+<div id="dlg" hidden style="position:absolute;left:300px;top:150px;background:#fff;border:1px solid #000">Quais dados voc&ecirc; deseja exportar?
+<label><input type="radio" name="m" value="layout" checked> Dados com layout atual</label>
+<label><input type="radio" name="m" value="resumido"> Dados resumidos</label>
+<button id="ok">Exportar</button><button>Cancelar</button><p id="erro" role="alert"></p></div>
+<script>document.getElementById('mais').onclick=()=>{document.getElementById('menu').hidden=false};
+document.getElementById('exp').onclick=()=>{document.getElementById('menu').hidden=true;document.getElementById('dlg').hidden=false};
+document.getElementById('ok').onclick=async()=>{const m=document.querySelector('input[name=m]:checked').value;
+const r=await fetch('/baixar?modo='+m);if(!r.ok){document.getElementById('erro').textContent='N\u00e3o foi poss\u00edvel criar o arquivo';return}
+const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='TABELA DE EXPORTA\u00c7\u00c3O.xlsx';document.body.appendChild(a);a.click()}</script></body></html>""" % (prefiltro, mais)
+
+
+def xlsx_falso():
+    import io
+    from openpyxl import Workbook
+    wb = Workbook()
+    wb.active.append(["CHASSI", "PLACA"])
+    wb.active.append(["SINT0000000000001", "SIN1A01"])
+    b = io.BytesIO()
+    wb.save(b)
+    return b.getvalue()
+
+
+def iniciar(com_captcha=False, spa=False, menu_pbi=False, exportacao=False, falhas_export=0, mais_sem_rotulo=False,
+            prefiltro="Apenas PJ e PF | Caminh&atilde;o | Segmentos Pesados e Semi-Pesados"):
+    menu_pbi = menu_pbi or exportacao
+    chamadas = {"login": 0, "downloads": [], "falhas": falhas_export}
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -79,7 +118,20 @@ def iniciar(com_captcha=False, spa=False, menu_pbi=False):
             if caminho in ("/", "/dashboard-truck"):
                 self._enviar(DASH_PBI if menu_pbi else DASH) if self._logado() else self._login()
             elif caminho == "/dashboard-truck/exportar":
-                self._enviar(EXPORTAR) if self._logado() else self._login()
+                if not self._logado():
+                    return self._login()
+                self._enviar(exportar_pbi(prefiltro, mais_sem_rotulo) if exportacao else EXPORTAR)
+            elif caminho == "/baixar":
+                chamadas["downloads"].append(parse_qs(self.path.partition("?")[2]).get("modo", [""])[0])
+                if chamadas["falhas"] > 0:
+                    chamadas["falhas"] -= 1
+                    return self._enviar("erro", 500)
+                corpo = xlsx_falso()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(len(corpo)))
+                self.end_headers()
+                self.wfile.write(corpo)
             else:
                 self._enviar("nao encontrado", 404)
 

@@ -211,6 +211,66 @@ def _assentar(page, tempo_ms):
     page.wait_for_timeout(8000 if len(page.frames) > 1 else 3000)
 
 
+def _entrar(page, cred, resultado, registrar, tempo_ms):
+    """Abre a URL e faz login com UMA unica tentativa. Devolve True se entrou; senao deixa o motivo em resultado."""
+    page.goto(cred["url"], wait_until="domcontentloaded")
+    page.wait_for_load_state("networkidle", timeout=tempo_ms)
+    login = registrar(page, "login")
+    campo_senha = page.locator("input[type=password]:visible").first
+    if login["captcha"]:
+        resultado["erro"] = "captcha detectado: nada foi digitado"
+        return False
+    if not campo_senha.count():
+        resultado["login"] = "sem_formulario"      # ja logado ou site mudou
+        resultado["erro"] = "nenhum campo de senha visivel"
+        return False
+    campo_usuario = page.locator("input:visible:not([type=password]):not([type=hidden])"
+                                 ":not([type=checkbox]):not([type=submit])").first
+    campo_usuario.fill(cred["usuario"])
+    campo_senha.fill(cred["senha"])
+    botao = page.get_by_role("button", name=_BOTAO_LOGIN).first
+    try:                                           # UMA tentativa; observa a resposta do envio
+        with page.expect_response(lambda r: r.request.method == "POST", timeout=20000) as envio:
+            botao.click() if botao.count() else campo_senha.press("Enter")
+        resp = envio.value
+        pu = urlsplit(resp.url)
+        resultado["login_post"] = {"host": pu.netloc, "caminho": pu.path, "status": resp.status}
+    except PWTimeout:
+        resultado["login"] = "sem_resposta"        # nada foi enviado: seguro tentar de novo numa proxima rodada
+        resultado["erro"] = "o clique em login nao gerou nenhum POST em 20 s"
+    try:                                           # espera o formulario sumir (SPA ou navegacao)
+        page.wait_for_selector("input[type=password]", state="detached", timeout=15000)
+    except PWTimeout:
+        pass
+    try:
+        page.wait_for_load_state("networkidle", timeout=tempo_ms)
+    except PWTimeout:
+        pass
+    _assentar(page, tempo_ms)
+    registrar(page, "apos_login")
+    falhou = bool(page.locator("input[type=password]:visible").count())
+    if resultado["login"] != "sem_resposta":
+        resultado["login"] = "falhou" if falhou else "ok"
+    return resultado["login"] == "ok"
+
+
+def _ir_para_exportar(page, resultado, registrar, tempo_ms):
+    """Ja logado: dashboard -> (icone Caminhoes) -> menu do relatorio -> EXPORTAR EXCEL. True se chegou."""
+    if _clicar_icone_caminhao(page, resultado["cliques"]):
+        _assentar(page, tempo_ms)
+    registrar(page, "menu_caminhoes")              # mapeia mesmo que o menu lateral venha vazio
+    if not _texto_visivel(page, r"exportar\s*excel"):
+        if _abrir_menu_relatorio(page, resultado["cliques"]):
+            _assentar(page, tempo_ms)
+            registrar(page, "menu_relatorio")
+    if _clicar_texto(page, r"exportar\s*excel", cliques=resultado["cliques"], etapa="exportar_excel"):
+        _assentar(page, tempo_ms)
+        registrar(page, "exportar_excel")
+        return True
+    resultado["erro"] = "item EXPORTAR EXCEL nao encontrado"
+    return False
+
+
 def diagnosticar(cred, saida, args_navegador=None, tempo_ms=45000):
     saida = Path(saida)
     saida.mkdir(parents=True, exist_ok=True)
@@ -232,56 +292,8 @@ def diagnosticar(cred, saida, args_navegador=None, tempo_ms=45000):
             page = nav.new_context(locale="pt-BR", viewport={"width": 1366, "height": 800}).new_page()
             page.set_default_timeout(tempo_ms)
             page.on("request", lambda r: hosts.add(urlsplit(r.url).netloc))
-            page.goto(cred["url"], wait_until="domcontentloaded")
-            page.wait_for_load_state("networkidle", timeout=tempo_ms)
-            login = registrar(page, "login")
-            campo_senha = page.locator("input[type=password]:visible").first
-            if login["captcha"]:
-                resultado["erro"] = "captcha detectado: nada foi digitado"
-            elif not campo_senha.count():
-                resultado["login"] = "sem_formulario"      # ja logado ou site mudou
-                resultado["erro"] = "nenhum campo de senha visivel"
-            else:
-                campo_usuario = page.locator("input:visible:not([type=password]):not([type=hidden])"
-                                             ":not([type=checkbox]):not([type=submit])").first
-                campo_usuario.fill(cred["usuario"])
-                campo_senha.fill(cred["senha"])
-                botao = page.get_by_role("button", name=_BOTAO_LOGIN).first
-                try:                                       # UMA tentativa; observa a resposta do envio
-                    with page.expect_response(lambda r: r.request.method == "POST", timeout=20000) as envio:
-                        botao.click() if botao.count() else campo_senha.press("Enter")
-                    resp = envio.value
-                    pu = urlsplit(resp.url)
-                    resultado["login_post"] = {"host": pu.netloc, "caminho": pu.path, "status": resp.status}
-                except PWTimeout:
-                    resultado["login"] = "sem_resposta"    # nada foi enviado: seguro tentar de novo numa proxima rodada
-                    resultado["erro"] = "o clique em login nao gerou nenhum POST em 20 s"
-                try:                                       # espera o formulario sumir (SPA ou navegacao)
-                    page.wait_for_selector("input[type=password]", state="detached", timeout=15000)
-                except PWTimeout:
-                    pass
-                try:
-                    page.wait_for_load_state("networkidle", timeout=tempo_ms)
-                except PWTimeout:
-                    pass
-                _assentar(page, tempo_ms)
-                registrar(page, "apos_login")
-                falhou = bool(page.locator("input[type=password]:visible").count())
-                if resultado["login"] != "sem_resposta":
-                    resultado["login"] = "falhou" if falhou else "ok"
-                if not falhou:
-                    if _clicar_icone_caminhao(page, resultado["cliques"]):
-                        _assentar(page, tempo_ms)
-                    registrar(page, "menu_caminhoes")      # mapeia mesmo que o menu lateral venha vazio
-                    if not _texto_visivel(page, r"exportar\s*excel"):
-                        if _abrir_menu_relatorio(page, resultado["cliques"]):
-                            _assentar(page, tempo_ms)
-                            registrar(page, "menu_relatorio")
-                    if _clicar_texto(page, r"exportar\s*excel", cliques=resultado["cliques"], etapa="exportar_excel"):
-                        _assentar(page, tempo_ms)
-                        registrar(page, "exportar_excel")
-                    else:
-                        resultado["erro"] = "item EXPORTAR EXCEL nao encontrado"
+            if _entrar(page, cred, resultado, registrar, tempo_ms):
+                _ir_para_exportar(page, resultado, registrar, tempo_ms)
         except Exception as e:
             resultado["erro"] = ocultar(f"{type(e).__name__}: {str(e)[:200]}", segredos)
         finally:

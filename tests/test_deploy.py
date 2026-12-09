@@ -1,5 +1,6 @@
 """F5 (preparacao): o projeto Docker nao pode encostar nos outros projetos do servidor
 (alfredo, quantica-fleet, radardispensa, torre) nem expor o portal na internet."""
+import re
 from pathlib import Path
 
 import pytest
@@ -174,15 +175,19 @@ def test_buscador_tem_rede_propria_e_nao_enxerga_o_portal():
     assert BUSCADOR["networks"] == ["agenteemplacamentos_saida"]          # nao compartilha rede com o portal
     assert "ports" not in BUSCADOR and BUSCADOR.get("network_mode") != "host"
     assert BUSCADOR["image"] == "ghcr.io/sizervincio-cyber/agenteemplacamentos:buscador"   # mesmo pacote publico, outra tag
-    assert BUSCADOR["restart"] == "no"                                    # diagnostico roda sob demanda, nao em loop
+    assert BUSCADOR["restart"] == "unless-stopped"                        # agenda diaria: fica de pe e roda no horario
+    assert BUSCADOR["command"] == ["python3", "-m", "buscador", "agendar"]
+    env = BUSCADOR["environment"]
+    assert env["BUSCADOR_DESTINO"] == "/entrada" and re.fullmatch(r"\d\d:\d\d", env["BUSCADOR_HORARIO"])
 
 
-def test_buscador_so_le_credencial_e_so_escreve_diagnostico():
+def test_buscador_le_credencial_e_so_escreve_na_entrada_e_no_diagnostico():
     montagens = sorted(v for v in BUSCADOR["volumes"] if str(v).startswith("/"))
     assert montagens == ["/opt/agenteemplacamentos/diagnostico:/diagnostico",
+                         "/opt/agenteemplacamentos/entrada:/entrada",
                          "/opt/agenteemplacamentos/segredos:/segredos:ro"]
-    # nunca ve a base nem a entrada: um navegador na internet nao pode tocar nos dados
-    assert not any("/dados" in str(v) or "/entrada" in str(v) for v in BUSCADOR["volumes"])
+    # nunca ve a base: so deixa o arquivo na entrada; quem valida e grava e o coletor (sem rede) via skill
+    assert not any("/dados" in str(v) for v in BUSCADOR["volumes"])
 
 
 def test_buscador_endurecido_e_com_limites():

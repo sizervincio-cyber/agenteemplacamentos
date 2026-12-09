@@ -45,7 +45,8 @@ O envio por snapshot (`deploy/enviar_snapshot.sh`) continua disponível como pla
 ## Buscador (parte 2): o servidor baixar o export sozinho
 
 Serviço **`buscador`**, imagem separada (tag `agenteemplacamentos:buscador`, Playwright). É o **único** com internet:
-rede própria (`agenteemplacamentos_saida`, não enxerga o portal), sem porta, sem acesso a `dados/` nem a `entrada/`.
+rede própria (`agenteemplacamentos_saida`, não enxerga o portal), sem porta e **sem acesso a `dados/`**. Só escreve em
+`entrada/` (o arquivo baixado) e em `diagnostico/` (mapa, fotos desfocadas, estado da agenda).
 A credencial **nunca** vai para o git, o chat ou a imagem: fica só em `/opt/agenteemplacamentos/segredos/bi.env`
 (permissão 600), montada somente leitura. O robô recusa um arquivo legível por outros usuários.
 
@@ -60,14 +61,25 @@ chmod 600 /opt/agenteemplacamentos/segredos/bi.env
 chown -R 10001:10001 /opt/agenteemplacamentos/segredos
 ```
 
-**Etapa atual: diagnóstico.** O robô faz **uma única tentativa** de login (nunca insiste), percorre login → menu
-**Caminhões** → **EXPORTAR EXCEL** e registra só a **estrutura** das telas: botões, campos, rótulos dos cards,
-hosts contatados. Não clica em exportar, não lê linhas de tabela, não grava senha nem e-mail. Se aparecer captcha,
-para antes de digitar. As capturas de tela saem com tabelas e campos desfocados, em `/opt/agenteemplacamentos/diagnostico/`.
-O resultado também sai no log do contêiner (linhas `ETAPA`, `HOSTS`, `RESULTADO`).
+**Rotina diária (automática).** O contêiner fica de pé (`python -m buscador agendar`) e, a partir de
+`BUSCADOR_HORARIO` (padrão 06:30, Brasília), faz **uma** exportação por dia:
 
-Depois do diagnóstico, o passo seguinte é o robô clicar em Exportar, gravar o arquivo em `entrada/` e deixar o coletor
-fazer o resto (com `esperado` lido do card). Só entra depois que o mapa real confirmar os seletores.
+1. Login com **uma única tentativa** (captcha: para antes de digitar).
+2. Ícone ☰ do canto superior direito do relatório → **EXPORTAR EXCEL**.
+3. Lê os cards: `QUANTIDADE DE REGISTROS` (vira `esperado`), `ÚLTIMA ATUALIZAÇÃO`, `PERÍODO SELECIONADO`, pré-filtros e
+   `Chassis Enriquecidos`. Pré-filtro diferente de `Apenas PJ e PF | Caminhão | Segmentos Pesados e Semi-Pesados` ou
+   chassis ≠ `SIM`: **aborta sem baixar** (misturar recortes contamina a base).
+4. Passa o mouse na tabela → três pontos → **Exportar dados** → **Dados com layout atual** → **Exportar**.
+5. Grava `emplacamentos_AAAAMMDD_HHMMSS.xlsx.json` (esperado, fonte, período) e depois o `.xlsx` inteiro (rename
+   atômico) em `entrada/`. O coletor valida o total contra o card e grava na base.
+
+Falha do Power BI: aba nova (token novo) e mais uma tentativa; depois **Dados resumidos**; depois desiste sem escrever
+nada. No máximo **2 rodadas por dia**, com 1 hora entre elas; após um sucesso, só no dia seguinte. `BUSCADOR_AO_INICIAR=1`
+faz a primeira rodada logo ao subir (se ainda não houve rodada no dia).
+
+Onde olhar: log do contêiner (linha `EXPORTACAO ok=... categoria=... esperado=...`; na falha, também o mapa `ETAPA`),
+`diagnostico/agenda.json` (resumo da última rodada) e `diagnostico/ultima_exportacao.json`.
+Diagnóstico avulso, sem exportar: `docker compose run --rm buscador python3 -m buscador diagnostico`.
 
 ## Acesso
 
