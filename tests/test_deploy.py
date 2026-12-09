@@ -167,7 +167,7 @@ def test_buscador_tem_rede_propria_e_nao_enxerga_o_portal():
     assert BUSCADOR, "servico 'buscador' ausente"
     assert BUSCADOR["networks"] == ["agenteemplacamentos_saida"]          # nao compartilha rede com o portal
     assert "ports" not in BUSCADOR and BUSCADOR.get("network_mode") != "host"
-    assert BUSCADOR["image"].startswith("ghcr.io/sizervincio-cyber/agenteemplacamentos-buscador")
+    assert BUSCADOR["image"] == "ghcr.io/sizervincio-cyber/agenteemplacamentos:buscador"   # mesmo pacote publico, outra tag
     assert BUSCADOR["restart"] == "no"                                    # diagnostico roda sob demanda, nao em loop
 
 
@@ -197,4 +197,4 @@ def test_imagem_do_buscador_roda_sem_root_e_sem_credencial():
 
 def test_ci_constroi_e_publica_a_imagem_do_buscador():
     ci = (RAIZ / ".github" / "workflows" / "imagem.yml").read_text(encoding="utf-8")
-    assert "Dockerfile.buscador" in ci and "agenteemplacamentos-buscador" in ci
+    assert "Dockerfile.buscador" in ci and "agenteemplacamentos   # mesmo pacote" in ci and ":buscador" in ci

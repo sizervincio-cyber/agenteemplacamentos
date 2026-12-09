@@ -8,7 +8,7 @@ permissions:
   packages: write
 env:
   IMAGEM: ghcr.io/sizervincio-cyber/agenteemplacamentos
-  IMAGEM_BUSCADOR: ghcr.io/sizervincio-cyber/agenteemplacamentos-buscador
+  IMAGEM_BUSCADOR: ghcr.io/sizervincio-cyber/agenteemplacamentos   # mesmo pacote (ja publico); o buscador usa a tag 'buscador'
 jobs:
   testar-e-publicar:
     runs-on: ubuntu-latest
@@ -58,7 +58,7 @@ jobs:
           docker logs coletor | tail -5
       - name: Build e teste do buscador (navegador real contra um site FALSO, nao-root, somente leitura)
         run: |
-          docker build -f Dockerfile.buscador -t "$IMAGEM_BUSCADOR:ci" .
+          docker build -f Dockerfile.buscador -t "$IMAGEM_BUSCADOR:buscador-ci" .
           mkdir -p cib/segredos cib/diagnostico
           python -c "from tests import site_falso as s; import time; srv,url,c=s.iniciar(); open('cib/url','w').write(url); time.sleep(150)" &
           for i in $(seq 1 20); do test -s cib/url && break || sleep 1; done
@@ -67,7 +67,7 @@ jobs:
           sudo chown -R 10001:10001 cib/segredos cib/diagnostico
           docker run --rm --network host --read-only --tmpfs /tmp:size=256m --shm-size 256m --cap-drop ALL \
             --security-opt no-new-privileges:true -v "$PWD/cib/segredos:/segredos:ro" -v "$PWD/cib/diagnostico:/diagnostico" \
-            "$IMAGEM_BUSCADOR:ci" | tee cib/saida.txt
+            "$IMAGEM_BUSCADOR:buscador-ci" | tee cib/saida.txt
           grep -q "RESULTADO login=ok captcha=False" cib/saida.txt
           grep -q "QUANTIDADE DE REGISTROS" cib/saida.txt
           if grep -R -q -e "Sen#ha:Falsa=123" -e "SINT0000" -e "robo@exemplo.invalid" cib/saida.txt cib/diagnostico/mapa.json; then echo "VAZAMENTO na saida do buscador"; exit 1; fi
@@ -80,7 +80,7 @@ jobs:
           docker tag "$IMAGEM:ci" "$IMAGEM:${GITHUB_SHA::7}"
           docker push "$IMAGEM:latest"
           docker push "$IMAGEM:${GITHUB_SHA::7}"
-          docker tag "$IMAGEM_BUSCADOR:ci" "$IMAGEM_BUSCADOR:latest"
-          docker tag "$IMAGEM_BUSCADOR:ci" "$IMAGEM_BUSCADOR:${GITHUB_SHA::7}"
-          docker push "$IMAGEM_BUSCADOR:latest"
-          docker push "$IMAGEM_BUSCADOR:${GITHUB_SHA::7}"
+          docker tag "$IMAGEM_BUSCADOR:buscador-ci" "$IMAGEM_BUSCADOR:buscador"
+          docker tag "$IMAGEM_BUSCADOR:buscador-ci" "$IMAGEM_BUSCADOR:buscador-${GITHUB_SHA::7}"
+          docker push "$IMAGEM_BUSCADOR:buscador"
+          docker push "$IMAGEM_BUSCADOR:buscador-${GITHUB_SHA::7}"

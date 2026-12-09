@@ -65,7 +65,7 @@ services:
   # sem acesso a dados nem a entrada. Le a credencial de /segredos/bi.env (somente leitura) e, por ora, so
   # MAPEIA as telas do site (diagnostico) em /diagnostico. Roda sob demanda: restart "no".
   buscador:
-    image: ghcr.io/sizervincio-cyber/agenteemplacamentos-buscador:latest
+    image: ghcr.io/sizervincio-cyber/agenteemplacamentos:buscador
     container_name: agenteemplacamentos-buscador
     restart: "no"
     command: ["python3", "-m", "buscador", "diagnostico"]

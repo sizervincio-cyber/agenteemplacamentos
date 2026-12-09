@@ -44,7 +44,7 @@ O envio por snapshot (`deploy/enviar_snapshot.sh`) continua disponível como pla
 
 ## Buscador (parte 2): o servidor baixar o export sozinho
 
-Serviço **`buscador`**, imagem separada (`agenteemplacamentos-buscador`, Playwright). É o **único** com internet:
+Serviço **`buscador`**, imagem separada (tag `agenteemplacamentos:buscador`, Playwright). É o **único** com internet:
 rede própria (`agenteemplacamentos_saida`, não enxerga o portal), sem porta, sem acesso a `dados/` nem a `entrada/`.
 A credencial **nunca** vai para o git, o chat ou a imagem: fica só em `/opt/agenteemplacamentos/segredos/bi.env`
 (permissão 600), montada somente leitura. O robô recusa um arquivo legível por outros usuários.
