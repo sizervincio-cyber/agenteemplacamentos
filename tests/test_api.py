@@ -268,3 +268,27 @@ def test_base_sem_primeira_carga_responde_sem_quebrar(tmp_path):
         assert c.get("/api/painel").json() == {"existe": False}
         assert c.get("/api/novos").json()["total"] == 0
         assert c.get("/api/execucoes").json() == []
+
+
+# ------------------------------------------- log de acesso sem query string
+
+def test_log_de_acesso_do_uvicorn_nao_grava_a_busca(base_sintetica, tmp_path):
+    import logging
+    criar_app(_cfg(base_sintetica, tmp_path))
+    capturado = []
+
+    class Cap(logging.Handler):
+        def emit(self, record):
+            capturado.append(record.getMessage())
+
+    log = logging.getLogger("uvicorn.access")
+    h = Cap()
+    log.addHandler(h)
+    log.setLevel(logging.INFO)
+    try:
+        log.info('%s - "%s %s HTTP/%s" %d', "127.0.0.1:1", "GET",
+                 "/api/novos?carga=todas&q=SINT0000000000007&por=25", "1.1", 200)
+    finally:
+        log.removeHandler(h)
+    assert capturado and "SINT0000" not in capturado[0]
+    assert "/api/novos" in capturado[0]

@@ -9,6 +9,7 @@ import csv
 import datetime as dt
 import io
 import json
+import logging
 import os
 import threading
 from dataclasses import dataclass, field
@@ -64,6 +65,23 @@ def config_do_ambiente(env=None):
         log_dir=Path(env.get("PORTAL_LOG_DIR", "logs")))
 
 
+class SemQueryNoLog(logging.Filter):
+    """O log de acesso do uvicorn grava a URL inteira. A busca (chassi, placa) viaja na query string,
+    entao ela e cortada aqui: fica so o caminho, ex.: /api/novos?..."""
+
+    def filter(self, record):
+        a = record.args
+        if isinstance(a, tuple) and len(a) >= 3 and isinstance(a[2], str) and "?" in a[2]:
+            record.args = (*a[:2], a[2].split("?", 1)[0] + "?...", *a[3:])
+        return True
+
+
+def proteger_logs():
+    log = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, SemQueryNoLog) for f in log.filters):
+        log.addFilter(SemQueryNoLog())
+
+
 def _celula_csv(valor):
     """Evita injecao de formula ao abrir o CSV no Excel."""
     v = "" if valor is None else str(valor)
@@ -113,6 +131,7 @@ def _filtros(request, permitidos, ignorar=()):
 
 
 def criar_app(config):
+    proteger_logs()
     base = Base(config.dados)
     audit = Auditoria(config.log_dir)
     lim_global = LimiteJanela(config.limite_requisicoes_min, 60)

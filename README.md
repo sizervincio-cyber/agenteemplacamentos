@@ -41,7 +41,7 @@ python -I -m pytest                          # testes do portal (dados sintétic
 export PORTAL_DADOS=/caminho/para/dados      # pasta que contém emplacamentos.db
 export PORTAL_SENHA_HASH="$(python scripts/gerar_senha.py)"   # pede a senha no terminal
 export PORTAL_SEGREDO="$(python -c 'import secrets;print(secrets.token_urlsafe(48))')"
-python -m uvicorn portal.app:app --host 127.0.0.1 --port 8765
+python -m uvicorn portal.app:app_do_ambiente --factory --host 127.0.0.1 --port 8765
 ```
 
 Abra `http://127.0.0.1:8765`. Sem `PORTAL_SENHA_HASH` e `PORTAL_SEGREDO` o portal **não sobe**
