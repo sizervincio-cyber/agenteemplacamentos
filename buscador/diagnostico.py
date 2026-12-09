@@ -162,6 +162,42 @@ def _clicar_icone_caminhao(page, cliques):
     return False
 
 
+_JS_MARCAR_MENU = """() => {
+  const c = [...document.querySelectorAll('visual-container, visual-container-modern, .visual-container')]
+    .filter(e => e.querySelector('.visual-image') && (e.getAttribute('aria-label') || '').startsWith('Indicador'));
+  const v = c.map(e => ({e, r: e.getBoundingClientRect()})).filter(o => o.r.width > 10 && o.r.top < 120)
+    .sort((a, b) => b.r.left - a.r.left)[0];
+  if (!v) return false;
+  v.e.setAttribute('data-alvo-robo', 'menu');
+  return true;
+}"""
+
+
+def _texto_visivel(page, padrao):
+    regex = re.compile(padrao, re.I)
+    for fr in page.frames:
+        try:
+            alvo = fr.get_by_text(regex).first
+            if alvo.count() and alvo.is_visible():
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def _abrir_menu_relatorio(page, cliques):
+    """Clica no icone de menu (visual-image 'Indicador', canto superior direito) do relatorio Power BI."""
+    for fr in page.frames:
+        try:
+            if fr.evaluate(_JS_MARCAR_MENU):
+                cliques.append({"etapa": "menu_relatorio", "alvo": "visual-image aria-label=Indicador (canto superior direito)"})
+                fr.locator("[data-alvo-robo=menu]").first.click(timeout=5000, force=True)
+                return True
+        except Exception:
+            continue
+    return False
+
+
 def _assentar(page, tempo_ms):
     """SPA: espera a rede aquietar e da um respiro para o framework desenhar a tela."""
     try:
@@ -230,17 +266,18 @@ def diagnosticar(cred, saida, args_navegador=None, tempo_ms=45000):
                 if resultado["login"] != "sem_resposta":
                     resultado["login"] = "falhou" if falhou else "ok"
                 if not falhou:
-                    if _clicar_icone_caminhao(page, resultado["cliques"]) or _clicar_texto(
-                            page, r"caminh", cliques=resultado["cliques"], etapa="menu_caminhoes"):
+                    if _clicar_icone_caminhao(page, resultado["cliques"]):
                         _assentar(page, tempo_ms)
-                        registrar(page, "menu_caminhoes")
-                        if _clicar_texto(page, r"exportar\s*excel", cliques=resultado["cliques"], etapa="exportar_excel"):
+                    registrar(page, "menu_caminhoes")      # mapeia mesmo que o menu lateral venha vazio
+                    if not _texto_visivel(page, r"exportar\s*excel"):
+                        if _abrir_menu_relatorio(page, resultado["cliques"]):
                             _assentar(page, tempo_ms)
-                            registrar(page, "exportar_excel")
-                        else:
-                            resultado["erro"] = "item EXPORTAR EXCEL nao encontrado"
+                            registrar(page, "menu_relatorio")
+                    if _clicar_texto(page, r"exportar\s*excel", cliques=resultado["cliques"], etapa="exportar_excel"):
+                        _assentar(page, tempo_ms)
+                        registrar(page, "exportar_excel")
                     else:
-                        resultado["erro"] = "item Caminhoes nao encontrado"
+                        resultado["erro"] = "item EXPORTAR EXCEL nao encontrado"
         except Exception as e:
             resultado["erro"] = ocultar(f"{type(e).__name__}: {str(e)[:200]}", segredos)
         finally:

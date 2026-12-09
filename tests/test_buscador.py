@@ -190,3 +190,15 @@ def test_mapa_lista_visuais_do_power_bi_sem_texto_de_tabela(site, tmp_path):
     v = etapas["apos_login"]["visuais"]
     assert any(x["classe"].startswith("visual-actionButton") and x["aria"] == "Menu da pagina" and len(x["caixa"]) == 4 for x in v)
     assert "SINT" not in json.dumps(etapas["exportar_excel"]["visuais"])
+
+
+def test_menu_so_no_relatorio_abre_o_icone_do_canto_e_acha_exportar_excel(tmp_path):
+    srv, url, chamadas = site_falso.iniciar(menu_pbi=True)
+    try:
+        r = rodar(url, tmp_path)
+    finally:
+        srv.shutdown()
+    etapas = [e["etapa"] for e in r["etapas"]]
+    assert etapas == ["login", "apos_login", "menu_caminhoes", "menu_relatorio", "exportar_excel"]
+    assert r["erro"] is None and r["cliques"][0]["etapa"] == "menu_relatorio"
+    assert r["etapas"][-1]["rotulos"]["QUANTIDADE DE REGISTROS"] == "24.103"

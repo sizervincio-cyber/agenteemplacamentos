@@ -36,7 +36,17 @@ headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchP
 .then(r=>{if(r.ok){location.href='/dashboard-truck'}else{document.getElementById('msg').textContent='Credenciais inv\\u00e1lidas'}}),1500)</script></body></html>"""
 
 
-def iniciar(com_captcha=False, spa=False):
+# Variante "menu so no relatorio": sem menu lateral externo; o item EXPORTAR EXCEL so aparece depois de clicar no icone
+# (visual-image "Indicador") no canto superior direito do relatorio, como no Power BI real.
+DASH_PBI = """<!doctype html><html><head><title>Dashboard</title></head><body><h1>Painel Truck</h1>
+<div class="visual-container" aria-label="Indicador " style="position:absolute;left:1000px;top:24px;width:39px;height:39px">
+<div class="visual-image" style="width:39px;height:39px;cursor:pointer" id="h"></div></div>
+<div id="pag" style="position:absolute;left:900px;top:80px"></div>
+<script>document.getElementById('h').onclick=()=>{document.getElementById('pag').innerHTML=
+'<div style="cursor:pointer" id="e">EXPORTAR EXCEL</div>';document.getElementById('e').onclick=()=>{location.href='/dashboard-truck/exportar?token=SEGREDO'}}</script></body></html>"""
+
+
+def iniciar(com_captcha=False, spa=False, menu_pbi=False):
     chamadas = {"login": 0}
 
     class H(BaseHTTPRequestHandler):
@@ -65,7 +75,7 @@ def iniciar(com_captcha=False, spa=False):
         def do_GET(self):
             caminho = self.path.split("?")[0]
             if caminho in ("/", "/dashboard-truck"):
-                self._enviar(DASH) if self._logado() else self._login()
+                self._enviar(DASH_PBI if menu_pbi else DASH) if self._logado() else self._login()
             elif caminho == "/dashboard-truck/exportar":
                 self._enviar(EXPORTAR) if self._logado() else self._login()
             else:
