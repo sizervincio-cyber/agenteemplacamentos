@@ -1,0 +1,71 @@
+"""Site FALSO que imita a estrutura do bi-scania (login -> menu Caminhoes -> EXPORTAR EXCEL) so para testar o robo.
+Nada aqui vem do site real: usuario, senha e linhas sao ficticios."""
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
+
+USUARIO = "robo@exemplo.invalid"
+SENHA = "Sen#ha:Falsa=123"
+CARD = "24.103"
+
+LOGIN = """<!doctype html><html><head><title>Entrar</title></head><body><h1>Acesso</h1>{aviso}{captcha}
+<form method="post" action="/login"><label for="u">E-mail</label><input id="u" name="usuario" type="text" value="">
+<label for="s">Senha</label><input id="s" name="senha" type="password"><button type="submit">Entrar</button></form></body></html>"""
+
+DASH = """<!doctype html><html><head><title>Dashboard</title></head><body><h1>Painel Truck</h1>
+<nav><button id="m">Caminh&otilde;es</button><div id="sub" hidden><a href="/dashboard-truck/exportar?token=SEGREDO">EXPORTAR EXCEL</a></div></nav>
+<script>document.getElementById('m').onclick=()=>{document.getElementById('sub').hidden=false}</script></body></html>"""
+
+EXPORTAR = """<!doctype html><html><head><title>Exportar</title></head><body><h1>EXPORTAR EXCEL</h1>
+<div>QUANTIDADE DE REGISTROS</div><div>%s</div><div>&Uacute;LTIMA ATUALIZA&Ccedil;&Atilde;O</div><div>09/12/2026</div>
+<div>PER&Iacute;ODO SELECIONADO</div><div>01/08/2026 a 09/12/2026</div>
+<p>Pr&eacute;-Filtros</p><p>Apenas PJ e PF | Caminh&atilde;o | Segmentos Pesados e Semi-Pesados | Chassis Enriquecidos = SIM</p>
+<table><tr><th>CHASSI</th><th>PLACA</th></tr><tr><td>SINT0000000000001</td><td>SIN1A01</td></tr></table>
+<button>Exportar dados</button></body></html>""" % CARD
+
+
+def iniciar(com_captcha=False):
+    chamadas = {"login": 0}
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _enviar(self, corpo, status=200, extra=None):
+            dados = corpo.encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(dados)))
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(dados)
+
+        def _logado(self):
+            return "sessao=ok" in (self.headers.get("Cookie") or "")
+
+        def _login(self, aviso=""):
+            cap = '<iframe src="https://www.google.com/recaptcha/api2/anchor"></iframe>' if com_captcha else ""
+            self._enviar(LOGIN.format(aviso=aviso, captcha=cap))
+
+        def do_GET(self):
+            caminho = self.path.split("?")[0]
+            if caminho in ("/", "/dashboard-truck"):
+                self._enviar(DASH) if self._logado() else self._login()
+            elif caminho == "/dashboard-truck/exportar":
+                self._enviar(EXPORTAR) if self._logado() else self._login()
+            else:
+                self._enviar("nao encontrado", 404)
+
+        def do_POST(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            form = parse_qs(self.rfile.read(n).decode("utf-8"))
+            chamadas["login"] += 1
+            if form.get("usuario", [""])[0] == USUARIO and form.get("senha", [""])[0] == SENHA:
+                self._enviar("", 302, {"Location": "/dashboard-truck", "Set-Cookie": "sessao=ok; Path=/"})
+            else:
+                self._login("<p>Credenciais inv&aacute;lidas</p>")
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.server_port}/dashboard-truck", chamadas

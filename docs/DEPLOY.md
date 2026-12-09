@@ -42,6 +42,33 @@ Em até 2 minutos a base aparece no portal. Os serviços `preparar` (acerta o do
 
 O envio por snapshot (`deploy/enviar_snapshot.sh`) continua disponível como plano B, mas não é mais necessário.
 
+## Buscador (parte 2): o servidor baixar o export sozinho
+
+Serviço **`buscador`**, imagem separada (`agenteemplacamentos-buscador`, Playwright). É o **único** com internet:
+rede própria (`agenteemplacamentos_saida`, não enxerga o portal), sem porta, sem acesso a `dados/` nem a `entrada/`.
+A credencial **nunca** vai para o git, o chat ou a imagem: fica só em `/opt/agenteemplacamentos/segredos/bi.env`
+(permissão 600), montada somente leitura. O robô recusa um arquivo legível por outros usuários.
+
+**Criar a credencial (você, no terminal do VPS; a senha não aparece na tela nem fica no histórico):**
+
+```bash
+install -d -m 700 /opt/agenteemplacamentos/segredos
+read -p "Usuario do bi-scania: " U; read -s -p "Senha: " S; echo
+printf 'BI_USUARIO=%s\nBI_SENHA=%s\n' "$U" "$S" > /opt/agenteemplacamentos/segredos/bi.env
+unset U S
+chmod 600 /opt/agenteemplacamentos/segredos/bi.env
+chown -R 10001:10001 /opt/agenteemplacamentos/segredos
+```
+
+**Etapa atual: diagnóstico.** O robô faz **uma única tentativa** de login (nunca insiste), percorre login → menu
+**Caminhões** → **EXPORTAR EXCEL** e registra só a **estrutura** das telas: botões, campos, rótulos dos cards,
+hosts contatados. Não clica em exportar, não lê linhas de tabela, não grava senha nem e-mail. Se aparecer captcha,
+para antes de digitar. As capturas de tela saem com tabelas e campos desfocados, em `/opt/agenteemplacamentos/diagnostico/`.
+O resultado também sai no log do contêiner (linhas `ETAPA`, `HOSTS`, `RESULTADO`).
+
+Depois do diagnóstico, o passo seguinte é o robô clicar em Exportar, gravar o arquivo em `entrada/` e deixar o coletor
+fazer o resto (com `esperado` lido do card). Só entra depois que o mapa real confirmar os seletores.
+
 ## Acesso
 
 ```bash

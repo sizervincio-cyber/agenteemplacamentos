@@ -11,10 +11,12 @@ services:
     container_name: agenteemplacamentos-preparar
     restart: "no"
     user: "0:0"
-    entrypoint: ["sh", "-c", "chown -R 10001:10001 /dados /entrada"]
+    entrypoint: ["sh", "-c", "chown -R 10001:10001 /dados /entrada /diagnostico /segredos"]
     volumes:
       - /opt/agenteemplacamentos/dados:/dados
       - /opt/agenteemplacamentos/entrada:/entrada
+      - /opt/agenteemplacamentos/diagnostico:/diagnostico
+      - /opt/agenteemplacamentos/segredos:/segredos
     network_mode: none
     read_only: true
     cap_drop:
@@ -59,6 +61,37 @@ services:
     cpus: 0.5
     pids_limit: 64
 
+  # Robo com navegador sem tela: UNICO servico com internet. Rede propria (nao enxerga o portal), sem porta,
+  # sem acesso a dados nem a entrada. Le a credencial de /segredos/bi.env (somente leitura) e, por ora, so
+  # MAPEIA as telas do site (diagnostico) em /diagnostico. Roda sob demanda: restart "no".
+  buscador:
+    image: ghcr.io/sizervincio-cyber/agenteemplacamentos-buscador:latest
+    container_name: agenteemplacamentos-buscador
+    restart: "no"
+    command: ["python3", "-m", "buscador", "diagnostico"]
+    environment:
+      BI_CREDENCIAIS: /segredos/bi.env
+      BUSCADOR_SAIDA: /diagnostico
+    volumes:
+      - /opt/agenteemplacamentos/segredos:/segredos:ro
+      - /opt/agenteemplacamentos/diagnostico:/diagnostico
+    networks:
+      - agenteemplacamentos_saida
+    depends_on:
+      preparar:
+        condition: service_completed_successfully
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+    shm_size: 256m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 768m
+    cpus: 0.75
+    pids_limit: 256
+
   portal:
     image: ghcr.io/sizervincio-cyber/agenteemplacamentos:latest
     container_name: agenteemplacamentos-portal
@@ -93,6 +126,8 @@ services:
 networks:
   agenteemplacamentos_net:
     name: agenteemplacamentos_net
+  agenteemplacamentos_saida:
+    name: agenteemplacamentos_saida
 
 volumes:
   agenteemplacamentos_auditoria:

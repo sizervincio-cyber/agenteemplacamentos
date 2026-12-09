@@ -1,0 +1,147 @@
+"""Diagnostico: loga UMA vez e percorre login -> menu Caminhoes -> EXPORTAR EXCEL, registrando so a ESTRUTURA
+(botoes, campos, rotulos de cards, hosts). Nao clica em exportar, nao le linhas de tabela, nao repete login."""
+import json
+import re
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright
+
+from buscador.mapa import curto, extrair_rotulos, ocultar, url_publica
+
+ROTULOS = ["QUANTIDADE DE REGISTROS", "ÚLTIMA ATUALIZAÇÃO", "PERÍODO SELECIONADO", "Pré-Filtros"]
+_CAPTCHA = re.compile(r"recaptcha|hcaptcha|turnstile|captcha", re.I)
+_BORRAR = "td,[role=gridcell],[role=cell],[role=row] *,canvas,svg text,input{filter:blur(9px)!important}"
+_JS_ESTRUTURA = """() => {
+  const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+  const txt = (e) => (e.innerText || e.value || e.getAttribute('aria-label') || '').trim();
+  const rot = (e) => { const l = e.id && document.querySelector(`label[for="${CSS.escape(e.id)}"]`); return l ? l.innerText.trim() : ''; };
+  return {
+    titulo: document.title,
+    titulos: [...document.querySelectorAll('h1,h2,h3')].filter(vis).map(txt).slice(0, 20),
+    botoes: [...document.querySelectorAll('button,[role=button],input[type=submit],input[type=button]')].filter(vis).map(txt).filter(Boolean).slice(0, 60),
+    links: [...document.querySelectorAll('a,[role=menuitem],[role=tab]')].filter(vis).map(txt).filter(Boolean).slice(0, 60),
+    inputs: [...document.querySelectorAll('input,select,textarea')].filter(vis).map(e => ({
+      tipo: e.type || e.tagName.toLowerCase(), nome: e.name || '', id: e.id || '',
+      placeholder: e.placeholder || '', aria: e.getAttribute('aria-label') || '', rotulo: rot(e)})).slice(0, 30),
+    linhas_tabela: document.querySelectorAll('tr,[role=row]').length,
+    fontes: [...document.querySelectorAll('iframe,script[src]')].map(e => e.src || '').filter(Boolean).slice(0, 40),
+    texto: document.body ? document.body.innerText.split('\\n').slice(0, 400) : []
+  };
+}"""
+
+
+def _estrutura(page, segredos):
+    quadros = []
+    for fr in page.frames:
+        try:
+            e = fr.evaluate(_JS_ESTRUTURA)
+        except Exception:
+            continue
+        linhas = e.pop("texto")
+        quadros.append({
+            "url": url_publica(fr.url), "titulo": curto(e["titulo"]),
+            "titulos": [curto(t) for t in e["titulos"]], "botoes": [curto(t) for t in e["botoes"]],
+            "links": [curto(t) for t in e["links"]], "linhas_tabela": e["linhas_tabela"],
+            "inputs": [{k: curto(v) for k, v in i.items()} for i in e["inputs"]],
+            "rotulos": extrair_rotulos(linhas, ROTULOS),
+            "fontes": [url_publica(f) for f in e["fontes"] if f.startswith("http")],
+            "captcha": bool(_CAPTCHA.search(fr.url)) or any(_CAPTCHA.search(f) for f in e["fontes"])
+            or any(_CAPTCHA.search(l or "") for l in linhas),
+        })
+    return quadros
+
+
+def _juntar(etapa, quadros, segredos):
+    """Achata os quadros (iframes) numa etapa so, preservando de onde veio cada coisa."""
+    e = {"etapa": etapa, "url": quadros[0]["url"] if quadros else "", "quadros": len(quadros),
+         "titulo": quadros[0]["titulo"] if quadros else ""}
+    for campo in ("titulos", "botoes", "links", "inputs"):
+        e[campo] = [x for q in quadros for x in q[campo]]
+    e["rotulos"] = {k: v for q in quadros for k, v in q["rotulos"].items()}
+    e["linhas_tabela"] = sum(q["linhas_tabela"] for q in quadros)
+    e["iframes"] = [q["url"] for q in quadros[1:]]
+    e["fontes_externas"] = sorted({f for q in quadros for f in q["fontes"]})
+    e["captcha"] = any(q["captcha"] for q in quadros)
+    return json.loads(ocultar(json.dumps(e, ensure_ascii=False), segredos))
+
+
+def _foto(page, destino):
+    for fr in page.frames:
+        try:
+            fr.add_style_tag(content=_BORRAR)
+        except Exception:
+            pass
+    page.screenshot(path=str(destino), full_page=False)
+
+
+def _clicar_texto(page, texto):
+    for fr in page.frames:
+        alvo = fr.get_by_text(re.compile(rf"^\s*{re.escape(texto)}\s*$", re.I)).first
+        try:
+            if alvo.count() and alvo.is_visible():
+                alvo.click(timeout=5000)
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def diagnosticar(cred, saida, args_navegador=None, tempo_ms=45000):
+    saida = Path(saida)
+    saida.mkdir(parents=True, exist_ok=True)
+    segredos = [cred["senha"], cred["usuario"]]
+    resultado = {"login": "nao_tentado", "captcha": False, "etapas": [], "hosts": [], "erro": None}
+    hosts = set()
+
+    def registrar(page, etapa):
+        e = _juntar(etapa, _estrutura(page, segredos), segredos)
+        resultado["etapas"].append(e)
+        resultado["captcha"] = resultado["captcha"] or e["captcha"]
+        _foto(page, saida / f"{etapa}.png")
+        return e
+
+    with sync_playwright() as p:
+        nav = p.chromium.launch(args=args_navegador or [])
+        try:
+            page = nav.new_context(locale="pt-BR", viewport={"width": 1366, "height": 800}).new_page()
+            page.set_default_timeout(tempo_ms)
+            page.on("request", lambda r: hosts.add(urlsplit(r.url).netloc))
+            page.goto(cred["url"], wait_until="domcontentloaded")
+            page.wait_for_load_state("networkidle", timeout=tempo_ms)
+            login = registrar(page, "login")
+            campo_senha = page.locator("input[type=password]:visible").first
+            if login["captcha"]:
+                resultado["erro"] = "captcha detectado: nada foi digitado"
+            elif not campo_senha.count():
+                resultado["login"] = "sem_formulario"      # ja logado ou site mudou
+                resultado["erro"] = "nenhum campo de senha visivel"
+            else:
+                campo_usuario = page.locator("input:visible:not([type=password]):not([type=hidden])"
+                                             ":not([type=checkbox]):not([type=submit])").first
+                campo_usuario.fill(cred["usuario"])
+                campo_senha.fill(cred["senha"])
+                campo_senha.press("Enter")                 # uma unica tentativa
+                page.wait_for_load_state("networkidle", timeout=tempo_ms)
+                depois = registrar(page, "apos_login")
+                falhou = bool(page.locator("input[type=password]:visible").count())
+                resultado["login"] = "falhou" if falhou else "ok"
+                if not falhou:
+                    if _clicar_texto(page, "Caminhões"):
+                        page.wait_for_load_state("networkidle", timeout=tempo_ms)
+                        registrar(page, "menu_caminhoes")
+                        if _clicar_texto(page, "EXPORTAR EXCEL"):
+                            page.wait_for_load_state("networkidle", timeout=tempo_ms)
+                            registrar(page, "exportar_excel")
+                        else:
+                            resultado["erro"] = "item EXPORTAR EXCEL nao encontrado"
+                    else:
+                        resultado["erro"] = "item Caminhoes nao encontrado"
+        except Exception as e:
+            resultado["erro"] = ocultar(f"{type(e).__name__}: {str(e)[:200]}", segredos)
+        finally:
+            nav.close()
+    resultado["hosts"] = sorted(h for h in hosts if h)
+    (saida / "mapa.json").write_text(ocultar(json.dumps(resultado, ensure_ascii=False, indent=1), segredos),
+                                     encoding="utf-8")
+    return json.loads(ocultar(json.dumps(resultado, ensure_ascii=False), segredos))

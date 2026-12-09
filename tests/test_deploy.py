@@ -34,7 +34,9 @@ def test_so_escuta_em_localhost_e_nunca_80_ou_443():
 
 
 def test_rede_e_volumes_sao_exclusivos():
-    assert set(COMPOSE["networks"]) == {"agenteemplacamentos_net"}
+    assert set(COMPOSE["networks"]) == {"agenteemplacamentos_net", "agenteemplacamentos_saida"}
+    for n in COMPOSE["networks"].values():
+        assert n["name"].startswith("agenteemplacamentos")
     assert SERVICO["networks"] == ["agenteemplacamentos_net"]
     for nome, v in COMPOSE["volumes"].items():
         assert v["name"].startswith("agenteemplacamentos") and nome.startswith("agenteemplacamentos")
@@ -135,9 +137,12 @@ def test_preparar_so_acerta_o_dono_das_pastas_e_termina():
     assert PREPARAR["cap_drop"] == ["ALL"] and PREPARAR["cap_add"] == ["CHOWN"]
     assert PREPARAR["read_only"] is True
     cmd = " ".join(PREPARAR["entrypoint"])
-    assert "chown" in cmd and "10001:10001" in cmd and "/dados" in cmd and "/entrada" in cmd
+    assert "chown" in cmd and "10001:10001" in cmd
+    for pasta in ("/dados", "/entrada", "/diagnostico", "/segredos"):
+        assert pasta in cmd
     montagens = sorted(v for v in PREPARAR["volumes"])
-    assert montagens == ["/opt/agenteemplacamentos/dados:/dados", "/opt/agenteemplacamentos/entrada:/entrada"]
+    assert montagens == ["/opt/agenteemplacamentos/dados:/dados", "/opt/agenteemplacamentos/diagnostico:/diagnostico",
+                         "/opt/agenteemplacamentos/entrada:/entrada", "/opt/agenteemplacamentos/segredos:/segredos"]
 
 
 def test_portal_e_coletor_esperam_a_preparacao():
@@ -150,3 +155,46 @@ def test_imagem_leva_o_coletor_e_o_leitor_de_excel():
     prod = (RAIZ / "requirements-prod.txt").read_text(encoding="utf-8")
     assert "openpyxl" in prod
     assert "coletor" not in IGNORE
+
+
+# ------------------------------------------------------------------ buscador (robo com navegador; unico servico com internet)
+
+BUSCADOR = COMPOSE["services"].get("buscador", {})
+DOCKERFILE_BUSCADOR = (RAIZ / "Dockerfile.buscador").read_text(encoding="utf-8") if (RAIZ / "Dockerfile.buscador").exists() else ""
+
+
+def test_buscador_tem_rede_propria_e_nao_enxerga_o_portal():
+    assert BUSCADOR, "servico 'buscador' ausente"
+    assert BUSCADOR["networks"] == ["agenteemplacamentos_saida"]          # nao compartilha rede com o portal
+    assert "ports" not in BUSCADOR and BUSCADOR.get("network_mode") != "host"
+    assert BUSCADOR["image"].startswith("ghcr.io/sizervincio-cyber/agenteemplacamentos-buscador")
+    assert BUSCADOR["restart"] == "no"                                    # diagnostico roda sob demanda, nao em loop
+
+
+def test_buscador_so_le_credencial_e_so_escreve_diagnostico():
+    montagens = sorted(v for v in BUSCADOR["volumes"] if str(v).startswith("/"))
+    assert montagens == ["/opt/agenteemplacamentos/diagnostico:/diagnostico",
+                         "/opt/agenteemplacamentos/segredos:/segredos:ro"]
+    # nunca ve a base nem a entrada: um navegador na internet nao pode tocar nos dados
+    assert not any("/dados" in str(v) or "/entrada" in str(v) for v in BUSCADOR["volumes"])
+
+
+def test_buscador_endurecido_e_com_limites():
+    assert BUSCADOR["read_only"] is True and BUSCADOR["cap_drop"] == ["ALL"]
+    assert "no-new-privileges:true" in BUSCADOR["security_opt"]
+    assert not BUSCADOR.get("privileged") and "pid" not in BUSCADOR and "user" not in BUSCADOR
+    assert BUSCADOR["mem_limit"] and BUSCADOR["cpus"] and BUSCADOR["pids_limit"]
+    env = BUSCADOR["environment"]
+    assert "BI_SENHA" not in env and "BI_USUARIO" not in env              # credencial so por arquivo
+
+
+def test_imagem_do_buscador_roda_sem_root_e_sem_credencial():
+    assert "FROM mcr.microsoft.com/playwright/python:v" in DOCKERFILE_BUSCADOR
+    assert "USER 10001:10001" in DOCKERFILE_BUSCADOR and "COPY buscador ./buscador" in DOCKERFILE_BUSCADOR
+    assert "COPY dados" not in DOCKERFILE_BUSCADOR and "COPY . " not in DOCKERFILE_BUSCADOR
+    assert "buscador" not in IGNORE
+
+
+def test_ci_constroi_e_publica_a_imagem_do_buscador():
+    ci = (RAIZ / ".github" / "workflows" / "imagem.yml").read_text(encoding="utf-8")
+    assert "Dockerfile.buscador" in ci and "agenteemplacamentos-buscador" in ci
