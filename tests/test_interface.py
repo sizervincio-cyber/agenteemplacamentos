@@ -67,3 +67,9 @@ def test_css_respeita_preferencias_do_usuario():
 def test_tela_de_execucoes_mostra_o_estado_do_coletor():
     assert "/api/coletor" in JS and "Coletor automático" in JS
     assert "innerHTML" not in JS      # o texto do status entra sempre como texto, nunca como HTML
+
+
+def test_tela_de_execucoes_mostra_o_robo_com_as_fotos_desfocadas():
+    assert "/api/robo" in JS and "Robô do BI" in JS and "/api/robo/foto/" in JS
+    assert "encodeURIComponent(f.nome)" in JS            # nome de arquivo nunca entra cru na URL
+    assert ".galeria" in CSS and "loading: 'lazy'" in JS

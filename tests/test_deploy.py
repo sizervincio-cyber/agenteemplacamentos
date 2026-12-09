@@ -49,7 +49,9 @@ def test_rede_e_volumes_sao_exclusivos():
 
 def test_dados_montados_somente_leitura_e_so_na_pasta_propria():
     montagens = [v for v in SERVICO["volumes"] if str(v).startswith("/")]
-    assert montagens == ["/opt/agenteemplacamentos/dados:/dados:ro"]
+    assert montagens == ["/opt/agenteemplacamentos/dados:/dados:ro",
+                         "/opt/agenteemplacamentos/diagnostico:/diagnostico:ro"]   # fotos desfocadas do robo
+    assert SERVICO["environment"]["PORTAL_DIAGNOSTICO"] == "/diagnostico"
 
 
 def test_endurecimento_do_conteiner():

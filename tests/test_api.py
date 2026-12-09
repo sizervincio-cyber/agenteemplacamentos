@@ -346,3 +346,47 @@ def test_revelar_e_exportar_recusam_se_o_log_nao_grava(cliente_log_quebrado):
     assert r.status_code == 503 and "auditoria" in r.json()["detail"]
     r = c.get("/api/exportar.csv")
     assert r.status_code == 503
+
+
+# ------------------------------------------------------------------ robo do BI (status + fotos desfocadas)
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+
+
+@pytest.fixture
+def logado_robo(base_sintetica, tmp_path):
+    diag = tmp_path / "diagnostico"
+    diag.mkdir()
+    (diag / "agenda.json").write_text(json.dumps({
+        "dia": "2026-12-09", "rodadas": 1, "sucesso": True, "ultima_rodada": "2026-12-09T09:31:00+00:00",
+        "ultimo": {"ok": True, "esperado": 24103, "fonte_atualizada": "02/12/2026", "arquivo": "emplacamentos_x.xlsx",
+                   "tentativas": [{"n": 1, "modo": "Dados com layout atual", "ok": True}], "quando": "2026-12-09T09:31:00+00:00"}}),
+        encoding="utf-8")
+    for nome in ("login.png", "exportar_excel.png", "dialogo_exportar.png"):
+        (diag / nome).write_bytes(PNG)
+    (diag / "mapa.json").write_text("{}", encoding="utf-8")
+    with TestClient(criar_app(_cfg(base_sintetica, tmp_path, diagnostico=diag))) as c:
+        assert c.post("/api/login", json={"senha": SENHA}, headers=H).status_code == 200
+        yield c
+
+
+def test_robo_exige_login(cliente):
+    assert cliente.get("/api/robo").status_code == 401
+    assert cliente.get("/api/robo/foto/login.png").status_code == 401
+
+
+def test_robo_mostra_a_ultima_rodada_e_lista_as_fotos_em_ordem_do_fluxo(logado_robo):
+    r = logado_robo.get("/api/robo").json()
+    assert r["existe"] is True and r["ultimo"]["esperado"] == 24103 and r["sucesso_hoje"] is True
+    assert [f["nome"] for f in r["fotos"]] == ["login.png", "exportar_excel.png", "dialogo_exportar.png"]
+
+
+def test_foto_do_robo_e_servida_como_png_e_so_da_pasta(logado_robo):
+    r = logado_robo.get("/api/robo/foto/exportar_excel.png")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content == PNG
+    for ruim in ("mapa.json", "..%2Fsegredos%2Fbi.env", "nao_existe.png", "ETAPA.PNG"):
+        assert logado_robo.get(f"/api/robo/foto/{ruim}").status_code == 404
+
+
+def test_robo_sem_pasta_configurada_responde_que_nao_existe(logado):
+    assert logado.get("/api/robo").json() == {"existe": False}

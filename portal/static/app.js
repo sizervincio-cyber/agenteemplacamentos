@@ -297,12 +297,38 @@
       e ? el('p', { role: 'alert' }, `${data(e.quando, true)} · ${ROTULO_ERRO[e.tipo] || e.tipo}: ${e.mensagem}`) : null);
   }
 
+  const ROTULO_ROBO = { prefiltro_diferente: 'Pré-filtro diferente do esperado (nada baixado)', leitura: 'Não li os cards da página', login: 'Login não concluiu',
+    tela: 'Tela diferente do esperado', download: 'O Power BI não entregou o arquivo', formato: 'Formato de arquivo inesperado', credenciais: 'Credencial ausente ou inválida', inesperado: 'Erro inesperado' };
+  const ROTULO_FOTO = { login: 'Login', apos_login: 'Após o login', menu_caminhoes: 'Dashboard', menu_relatorio: 'Menu ☰ do relatório', exportar_excel: 'EXPORTAR EXCEL',
+    menu_tabela: 'Três pontos → menu', dialogo_exportar: 'Diálogo de exportação', falha_1: 'Falha (tentativa 1)', falha_2: 'Falha (tentativa 2)', falha_3: 'Falha (tentativa 3)' };
+  function cartaoRobo(r) {
+    const titulo = el('h2', {}, 'Robô do BI');
+    if (!r.existe) return el('section', { class: 'cartao' }, titulo, selo('neutro', 'Sem sinal'), el('p', { class: 'mudo' }, 'O robô ainda não registrou nenhuma rodada.'));
+    const u = r.ultimo || {};
+    const nivel = r.sucesso_hoje ? 'ok' : (u.ok === false ? 'atencao' : 'neutro');
+    const texto = r.sucesso_hoje ? 'Exportou hoje' : (u.ok === false ? 'Última rodada falhou' : 'Aguardando o horário');
+    const fotos = (r.fotos || []).map((f) => {
+      const src = `/api/robo/foto/${encodeURIComponent(f.nome)}`, nome = f.nome.replace(/\.png$/, '');
+      return el('figure', {}, el('a', { href: src, target: '_blank', rel: 'noopener' }, el('img', { src, alt: `Tela do robô: ${ROTULO_FOTO[nome] || nome}`, loading: 'lazy' })),
+        el('figcaption', {}, `${ROTULO_FOTO[nome] || nome} · ${data(f.quando, true)}`));
+    });
+    return el('section', { class: 'cartao', 'aria-label': 'Robô do BI' }, titulo, selo(nivel, texto),
+      el('p', { class: 'mudo' }, `Rodadas hoje: ${num(r.rodadas_hoje)} de 2 · última: ${r.ultima_rodada ? data(r.ultima_rodada, true) : '-'}`),
+      u.ok ? el('p', {}, `Arquivo entregue ao coletor: ${num(u.esperado)} registros no card · fonte atualizada em ${u.fonte_atualizada || '-'}`) : null,
+      u.ok === false ? el('p', { role: 'alert' }, `${ROTULO_ROBO[u.categoria] || u.categoria}: ${u.motivo || '-'}`) : null,
+      fotos.length ? el('div', { class: 'galeria' }, fotos) : el('p', { class: 'mudo' }, 'Sem fotos ainda.'),
+      el('p', { class: 'mudo' }, 'As fotos saem com tabelas e campos desfocados de propósito.'));
+  }
+
   async function telaExecucoes() {
     const raiz = limpar(principal());
     raiz.append(el('div', { class: 'cab' }, el('div', {}, el('h1', {}, 'Execuções e saúde'), el('p', { class: 'mudo' }, 'Histórico das rodadas diárias da skill de atualização.'))));
     const alvoColetor = el('div', {});
     raiz.append(alvoColetor);
     api('/api/coletor').then((c) => alvoColetor.append(cartaoColetor(c))).catch((e) => { if (e.message !== 'sessao') alvoColetor.append(erroCartao(e)); });
+    const alvoRobo = el('div', {});
+    raiz.append(alvoRobo);
+    api('/api/robo').then((r) => alvoRobo.append(cartaoRobo(r))).catch((e) => { if (e.message !== 'sessao') alvoRobo.append(erroCartao(e)); });
     const alvo = el('div', {}, carregando());
     raiz.append(alvo);
     try {

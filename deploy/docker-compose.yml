@@ -106,9 +106,11 @@ services:
       PORTAL_LOG_DIR: /logs
       PORTAL_SENHA_HASH_B64: ${PORTAL_SENHA_HASH_B64:?defina PORTAL_SENHA_HASH_B64}
       PORTAL_SEGREDO: ${PORTAL_SEGREDO:?defina PORTAL_SEGREDO}
+      PORTAL_DIAGNOSTICO: /diagnostico   # tela "Robo do BI": status + fotos desfocadas (somente leitura)
       PORTAL_COOKIE_SEGURO: "0"   # acesso por tunel em http://127.0.0.1; com HTTPS publico, trocar para "1"
     volumes:
       - /opt/agenteemplacamentos/dados:/dados:ro
+      - /opt/agenteemplacamentos/diagnostico:/diagnostico:ro
       - agenteemplacamentos_auditoria:/logs
     depends_on:
       preparar:

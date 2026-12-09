@@ -77,7 +77,7 @@ Falha do Power BI: aba nova (token novo) e mais uma tentativa; depois **Dados re
 nada. No máximo **2 rodadas por dia**, com 1 hora entre elas; após um sucesso, só no dia seguinte. `BUSCADOR_AO_INICIAR=1`
 faz a primeira rodada logo ao subir (se ainda não houve rodada no dia).
 
-Onde olhar: log do contêiner (linha `EXPORTACAO ok=... categoria=... esperado=...`; na falha, também o mapa `ETAPA`),
+Onde olhar: portal → **Execuções e saúde** → cartão **Robô do BI** (status e fotos desfocadas de cada tela); log do contêiner (linha `EXPORTACAO ok=... categoria=... esperado=...`; na falha, também o mapa `ETAPA`),
 `diagnostico/agenda.json` (resumo da última rodada) e `diagnostico/ultima_exportacao.json`.
 Diagnóstico avulso, sem exportar: `docker compose run --rm buscador python3 -m buscador diagnostico`.
 

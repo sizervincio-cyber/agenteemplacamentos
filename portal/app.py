@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
 from portal.dados import FILTROS_LINHA, FILTROS_MERCADO, Base, ErroConsulta
+from portal.robo import Robo
 from portal.seguranca import LimiteJanela, verificar_senha
 
 ESTATICOS = Path(__file__).resolve().parent / "static"
@@ -45,6 +46,7 @@ class Config:
     limite_export_min: int = 6
     tentativas_login: int = 5
     max_sessao_s: int = 8 * 3600
+    diagnostico: Path | None = None     # pasta do robo do BI (status + fotos desfocadas), somente leitura
 
 
 def config_do_ambiente(env=None):
@@ -71,7 +73,8 @@ def config_do_ambiente(env=None):
         dados=Path(env.get("PORTAL_DADOS", "dados")), senha_hash=senha_hash, segredo=segredo,
         cookie_seguro=env.get("PORTAL_COOKIE_SEGURO", "0") in ("1", "true", "sim"),
         limite_export=int(env.get("PORTAL_LIMITE_EXPORT", "5000")),
-        log_dir=Path(env.get("PORTAL_LOG_DIR", "logs")))
+        log_dir=Path(env.get("PORTAL_LOG_DIR", "logs")),
+        diagnostico=Path(env["PORTAL_DIAGNOSTICO"]) if env.get("PORTAL_DIAGNOSTICO") else None)
 
 
 class SemQueryNoLog(logging.Filter):
@@ -150,6 +153,7 @@ def _filtros(request, permitidos, ignorar=()):
 def criar_app(config):
     proteger_logs()
     base = Base(config.dados)
+    robo = Robo(config.diagnostico)
     audit = Auditoria(config.log_dir)
     lim_global = LimiteJanela(config.limite_requisicoes_min, 60)
     lim_login = LimiteJanela(config.tentativas_login, 900)
@@ -254,6 +258,17 @@ def criar_app(config):
     @app.get("/api/coletor", dependencies=[Depends(exigir_login)])
     def coletor():
         return base.coletor()
+
+    @app.get("/api/robo", dependencies=[Depends(exigir_login)])
+    def robo_estado():
+        return robo.estado()
+
+    @app.get("/api/robo/foto/{nome}", dependencies=[Depends(exigir_login)])
+    def robo_foto(nome: str):
+        p = robo.foto(nome)
+        if p is None:
+            raise HTTPException(status_code=404, detail="foto nao encontrada")
+        return FileResponse(p, media_type="image/png", headers={"Cache-Control": "no-store"})
 
     @app.get("/api/execucoes", dependencies=[Depends(exigir_login)])
     def execucoes(limite: int = Query(50, ge=1, le=500)):
