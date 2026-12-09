@@ -30,6 +30,19 @@ _JS_ESTRUTURA = """() => {
       .map(e => (e.innerText || '').trim()).filter(t => t && t.length <= 40 && !t.includes('\\n')))].slice(0, 80),
     avisos: [...document.querySelectorAll('[role=alert],.alert,.toast,.invalid-feedback,.error,.text-danger,.swal2-popup,.v-snack__content,.Vue-Toastification__toast')]
       .filter(vis).map(txt).filter(Boolean).slice(0, 10),
+    aria: [...new Set([...document.querySelectorAll('[aria-label]')].filter(vis)
+      .map(e => (e.getAttribute('role') || e.tagName.toLowerCase()) + ':' + (e.getAttribute('aria-label') || '').trim())
+      .filter(t => t.length <= 80))].slice(0, 150),
+    linhas_texto: (() => {
+      const out = [], w = document.createTreeWalker(document.body || document, NodeFilter.SHOW_TEXT);
+      const celula = 'td,[role=gridcell],[role=cell],[role=rowheader]';
+      const rx = /\b[A-Z0-9]{17}\b|\b[A-Z]{3}[0-9][A-Z0-9][0-9]{2}\b/;
+      for (let n; (n = w.nextNode()) && out.length < 150;) {
+        const t = n.textContent.trim(), p = n.parentElement;
+        if (t && t.length <= 60 && p && vis(p) && !p.closest(celula) && !rx.test(t)) out.push(t);
+      }
+      return out;
+    })(),
     linhas_tabela: document.querySelectorAll('tr,[role=row]').length,
     fontes: [...document.querySelectorAll('iframe,script[src]')].map(e => e.src || '').filter(Boolean).slice(0, 40),
     texto: document.body ? document.body.innerText.split('\\n').slice(0, 400) : []
@@ -50,6 +63,7 @@ def _estrutura(page, segredos):
             "titulos": [curto(t) for t in e["titulos"]], "botoes": [curto(t) for t in e["botoes"]],
             "links": [curto(t) for t in e["links"]], "linhas_tabela": e["linhas_tabela"],
             "avisos": [curto(t) for t in e["avisos"]], "clicaveis": [curto(t) for t in e["clicaveis"]],
+            "aria": [curto(t) for t in e["aria"]], "linhas_texto": [curto(t) for t in e["linhas_texto"]],
             "inputs": [{k: curto(v) for k, v in i.items()} for i in e["inputs"]],
             "rotulos": extrair_rotulos(linhas, ROTULOS),
             "fontes": [url_publica(f) for f in e["fontes"] if f.startswith("http")],
@@ -63,7 +77,7 @@ def _juntar(etapa, quadros, segredos):
     """Achata os quadros (iframes) numa etapa so, preservando de onde veio cada coisa."""
     e = {"etapa": etapa, "url": quadros[0]["url"] if quadros else "", "quadros": len(quadros),
          "titulo": quadros[0]["titulo"] if quadros else ""}
-    for campo in ("titulos", "botoes", "links", "inputs", "avisos", "clicaveis"):
+    for campo in ("titulos", "botoes", "links", "inputs", "avisos", "clicaveis", "aria", "linhas_texto"):
         e[campo] = [x for q in quadros for x in q[campo]]
     e["rotulos"] = {k: v for q in quadros for k, v in q["rotulos"].items()}
     e["linhas_tabela"] = sum(q["linhas_tabela"] for q in quadros)
@@ -82,14 +96,21 @@ def _foto(page, destino):
     page.screenshot(path=str(destino), full_page=False)
 
 
-def _clicar_texto(page, padrao, espera_s=30):
-    """Clica no primeiro elemento visivel cujo texto casa com `padrao`, esperando a SPA renderizar."""
+_JS_ALVO = """e => (e.getAttribute('role') || e.tagName.toLowerCase()) + ' aria-label=' + (e.getAttribute('aria-label') || '')
+  + ' texto=' + (e.innerText || '').trim().slice(0, 40)"""
+
+
+def _clicar_texto(page, padrao, espera_s=30, cliques=None, etapa=""):
+    """Clica no primeiro elemento visivel cujo texto casa com `padrao`, esperando a SPA renderizar.
+    Registra o alvo clicado (papel, aria-label, texto; nunca URL) para o mapa."""
     regex = re.compile(padrao, re.I)
     for _ in range(espera_s):
         for fr in page.frames:
             try:
                 alvo = fr.get_by_text(regex).first
                 if alvo.count() and alvo.is_visible():
+                    if cliques is not None:
+                        cliques.append({"etapa": etapa, "alvo": curto(alvo.evaluate(_JS_ALVO))})
                     alvo.click(timeout=5000)
                     return True
             except Exception:
@@ -104,7 +125,7 @@ def _assentar(page, tempo_ms):
         page.wait_for_load_state("networkidle", timeout=tempo_ms)
     except PWTimeout:
         pass
-    page.wait_for_timeout(3000)
+    page.wait_for_timeout(8000 if len(page.frames) > 1 else 3000)
 
 
 def diagnosticar(cred, saida, args_navegador=None, tempo_ms=45000):
@@ -112,7 +133,7 @@ def diagnosticar(cred, saida, args_navegador=None, tempo_ms=45000):
     saida.mkdir(parents=True, exist_ok=True)
     segredos = [cred["senha"], cred["usuario"]]
     resultado = {"login": "nao_tentado", "captcha": False, "etapas": [], "hosts": [], "erro": None,
-                 "login_post": None}
+                 "login_post": None, "cliques": []}
     hosts = set()
 
     def registrar(page, etapa):
@@ -166,10 +187,10 @@ def diagnosticar(cred, saida, args_navegador=None, tempo_ms=45000):
                 if resultado["login"] != "sem_resposta":
                     resultado["login"] = "falhou" if falhou else "ok"
                 if not falhou:
-                    if _clicar_texto(page, r"caminh"):
+                    if _clicar_texto(page, r"caminh", cliques=resultado["cliques"], etapa="menu_caminhoes"):
                         _assentar(page, tempo_ms)
                         registrar(page, "menu_caminhoes")
-                        if _clicar_texto(page, r"exportar\s*excel"):
+                        if _clicar_texto(page, r"exportar\s*excel", cliques=resultado["cliques"], etapa="exportar_excel"):
                             _assentar(page, tempo_ms)
                             registrar(page, "exportar_excel")
                         else:

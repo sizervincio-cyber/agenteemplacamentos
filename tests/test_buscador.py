@@ -161,3 +161,15 @@ def test_spa_com_senha_errada_e_rejeicao_clara_com_uma_unica_tentativa(tmp_path)
     finally:
         srv.shutdown()
     assert r["login"] == "falhou" and r["login_post"]["status"] == 401 and chamadas["login"] == 1
+
+
+def test_mapa_traz_aria_labels_linhas_de_texto_e_cliques_sem_celulas_de_tabela(site, tmp_path):
+    url, _ = site
+    r = rodar(url, tmp_path)
+    etapas = {e["etapa"]: e for e in r["etapas"]}
+    assert "button:Caminhões" in etapas["apos_login"]["aria"]
+    texto = etapas["exportar_excel"]["linhas_texto"]
+    assert "QUANTIDADE DE REGISTROS" in texto and "CHASSI" in texto            # cabecalho de coluna e rotulo, sim
+    assert not any("SINT" in l or "SIN1A01" in l for l in texto)               # celula de tabela, nunca
+    assert any("Caminhões" in c["alvo"] for c in r["cliques"]) and r["cliques"][0]["etapa"] == "menu_caminhoes"
+    assert all("?" not in c["alvo"] for c in r["cliques"])
