@@ -98,6 +98,8 @@ def test_diagnostico_loga_navega_e_mapeia(site, tmp_path):
     etapas = {e["etapa"]: e for e in r["etapas"]}
     assert {"login", "apos_login", "menu_caminhoes", "exportar_excel"} <= set(etapas)
     assert any(i["tipo"] == "password" for i in etapas["login"]["inputs"])
+    # menu de SPA: renderizado depois do carregamento e feito de div (nao e botao nem link)
+    assert "Caminhões" in etapas["apos_login"]["clicaveis"]
     assert etapas["exportar_excel"]["rotulos"]["QUANTIDADE DE REGISTROS"] == "24.103"
     assert "Exportar dados" in etapas["exportar_excel"]["botoes"]
     assert "127.0.0.1" in " ".join(r["hosts"])

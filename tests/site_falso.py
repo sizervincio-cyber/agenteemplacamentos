@@ -12,9 +12,10 @@ LOGIN = """<!doctype html><html><head><title>Entrar</title></head><body><h1>Aces
 <form method="post" action="/login"><label for="u">E-mail</label><input id="u" name="usuario" type="text" value="">
 <label for="s">Senha</label><input id="s" name="senha" type="password"><button type="submit">Entrar</button></form></body></html>"""
 
-DASH = """<!doctype html><html><head><title>Dashboard</title></head><body><h1>Painel Truck</h1>
-<nav><button id="m">Caminh&otilde;es</button><div id="sub" hidden><a href="/dashboard-truck/exportar?token=SEGREDO">EXPORTAR EXCEL</a></div></nav>
-<script>document.getElementById('m').onclick=()=>{document.getElementById('sub').hidden=false}</script></body></html>"""
+DASH = """<!doctype html><html><head><title>Dashboard</title></head><body><h1>Painel Truck</h1><div id="nav"></div>
+<script>setTimeout(()=>{document.getElementById('nav').innerHTML='<div style="cursor:pointer" id="m">Caminh\\u00f5es</div><div id="sub" hidden><div style="cursor:pointer" id="e">EXPORTAR EXCEL</div></div>';
+document.getElementById('m').onclick=()=>{document.getElementById('sub').hidden=false};
+document.getElementById('e').onclick=()=>{location.href='/dashboard-truck/exportar?token=SEGREDO'}},2000)</script></body></html>"""
 
 EXPORTAR = """<!doctype html><html><head><title>Exportar</title></head><body><h1>EXPORTAR EXCEL</h1>
 <div>QUANTIDADE DE REGISTROS</div><div>%s</div><div>&Uacute;LTIMA ATUALIZA&Ccedil;&Atilde;O</div><div>09/12/2026</div>
