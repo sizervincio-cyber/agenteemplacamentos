@@ -126,3 +126,36 @@ def test_captcha_para_antes_de_digitar_a_senha(tmp_path):
     finally:
         srv.shutdown()
     assert r["captcha"] is True and r["login"] == "nao_tentado" and chamadas["login"] == 0
+
+
+def test_registra_o_post_do_login_so_com_caminho_e_status(site, tmp_path):
+    url, _ = site
+    r = rodar(url, tmp_path)
+    assert r["login_post"]["status"] in (200, 302) and r["login_post"]["caminho"] == "/login"
+    assert "?" not in json.dumps(r["login_post"])
+
+
+def test_senha_errada_mostra_o_aviso_da_tela_e_o_status(site, tmp_path):
+    url, _ = site
+    r = rodar(url, tmp_path, senha="errada")
+    assert r["login"] == "falhou"
+    assert any("inválidas" in a for e in r["etapas"] for a in e["avisos"])
+
+
+def test_site_spa_com_botao_e_envio_atrasado_loga_sem_falso_negativo(tmp_path):
+    srv, url, chamadas = site_falso.iniciar(spa=True)
+    try:
+        r = rodar(url, tmp_path)
+    finally:
+        srv.shutdown()
+    assert r["login"] == "ok" and chamadas["login"] == 1 and r["login_post"]["status"] == 200
+    assert {"menu_caminhoes", "exportar_excel"} <= {e["etapa"] for e in r["etapas"]}
+
+
+def test_spa_com_senha_errada_e_rejeicao_clara_com_uma_unica_tentativa(tmp_path):
+    srv, url, chamadas = site_falso.iniciar(spa=True)
+    try:
+        r = rodar(url, tmp_path, senha="errada")
+    finally:
+        srv.shutdown()
+    assert r["login"] == "falhou" and r["login_post"]["status"] == 401 and chamadas["login"] == 1

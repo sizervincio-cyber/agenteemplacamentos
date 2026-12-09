@@ -24,7 +24,17 @@ EXPORTAR = """<!doctype html><html><head><title>Exportar</title></head><body><h1
 <button>Exportar dados</button></body></html>""" % CARD
 
 
-def iniciar(com_captcha=False):
+# Variante SPA (como o site real, em Vue): botao sem submit de formulario, envio por fetch com atraso, erro em tela.
+LOGIN_SPA = """<!doctype html><html><head><title>Entrar</title></head><body>
+<form onsubmit="return false"><input id="inputEmail" type="email" placeholder="Digite email">
+<input id="inputPassword" type="password" placeholder="Senha"><button type="button" id="b">LOGIN</button></form>
+<div id="msg" role="alert"></div>
+<script>document.getElementById('b').onclick=()=>setTimeout(()=>fetch('/api/login',{method:'POST',
+headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({usuario:inputEmail.value,senha:inputPassword.value})})
+.then(r=>{if(r.ok){location.href='/dashboard-truck'}else{document.getElementById('msg').textContent='Credenciais inv\\u00e1lidas'}}),1500)</script></body></html>"""
+
+
+def iniciar(com_captcha=False, spa=False):
     chamadas = {"login": 0}
 
     class H(BaseHTTPRequestHandler):
@@ -45,6 +55,8 @@ def iniciar(com_captcha=False):
             return "sessao=ok" in (self.headers.get("Cookie") or "")
 
         def _login(self, aviso=""):
+            if spa:
+                return self._enviar(LOGIN_SPA)
             cap = '<iframe src="https://www.google.com/recaptcha/api2/anchor"></iframe>' if com_captcha else ""
             self._enviar(LOGIN.format(aviso=aviso, captcha=cap))
 
@@ -61,10 +73,13 @@ def iniciar(com_captcha=False):
             n = int(self.headers.get("Content-Length") or 0)
             form = parse_qs(self.rfile.read(n).decode("utf-8"))
             chamadas["login"] += 1
+            if self.path == "/api/login":
+                certo = form.get("usuario", [""])[0] == USUARIO and form.get("senha", [""])[0] == SENHA
+                return self._enviar("{}", 200 if certo else 401, {"Set-Cookie": "sessao=ok; Path=/"} if certo else None)
             if form.get("usuario", [""])[0] == USUARIO and form.get("senha", [""])[0] == SENHA:
                 self._enviar("", 302, {"Location": "/dashboard-truck", "Set-Cookie": "sessao=ok; Path=/"})
             else:
-                self._login("<p>Credenciais inv&aacute;lidas</p>")
+                self._login("<p role=\"alert\">Credenciais inv&aacute;lidas</p>")
 
     srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()

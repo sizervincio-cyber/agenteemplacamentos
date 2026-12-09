@@ -5,11 +5,13 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from playwright.sync_api import TimeoutError as PWTimeout
 from playwright.sync_api import sync_playwright
 
 from buscador.mapa import curto, extrair_rotulos, ocultar, url_publica
 
 ROTULOS = ["QUANTIDADE DE REGISTROS", "ÚLTIMA ATUALIZAÇÃO", "PERÍODO SELECIONADO", "Pré-Filtros"]
+_BOTAO_LOGIN = re.compile(r"^\s*(login|entrar|acessar|sign in)\s*$", re.I)
 _CAPTCHA = re.compile(r"recaptcha|hcaptcha|turnstile|captcha", re.I)
 _BORRAR = "td,[role=gridcell],[role=cell],[role=row] *,canvas,svg text,input{filter:blur(9px)!important}"
 _JS_ESTRUTURA = """() => {
@@ -24,6 +26,8 @@ _JS_ESTRUTURA = """() => {
     inputs: [...document.querySelectorAll('input,select,textarea')].filter(vis).map(e => ({
       tipo: e.type || e.tagName.toLowerCase(), nome: e.name || '', id: e.id || '',
       placeholder: e.placeholder || '', aria: e.getAttribute('aria-label') || '', rotulo: rot(e)})).slice(0, 30),
+    avisos: [...document.querySelectorAll('[role=alert],.alert,.toast,.invalid-feedback,.error,.text-danger,.swal2-popup,.v-snack__content,.Vue-Toastification__toast')]
+      .filter(vis).map(txt).filter(Boolean).slice(0, 10),
     linhas_tabela: document.querySelectorAll('tr,[role=row]').length,
     fontes: [...document.querySelectorAll('iframe,script[src]')].map(e => e.src || '').filter(Boolean).slice(0, 40),
     texto: document.body ? document.body.innerText.split('\\n').slice(0, 400) : []
@@ -43,6 +47,7 @@ def _estrutura(page, segredos):
             "url": url_publica(fr.url), "titulo": curto(e["titulo"]),
             "titulos": [curto(t) for t in e["titulos"]], "botoes": [curto(t) for t in e["botoes"]],
             "links": [curto(t) for t in e["links"]], "linhas_tabela": e["linhas_tabela"],
+            "avisos": [curto(t) for t in e["avisos"]],
             "inputs": [{k: curto(v) for k, v in i.items()} for i in e["inputs"]],
             "rotulos": extrair_rotulos(linhas, ROTULOS),
             "fontes": [url_publica(f) for f in e["fontes"] if f.startswith("http")],
@@ -56,7 +61,7 @@ def _juntar(etapa, quadros, segredos):
     """Achata os quadros (iframes) numa etapa so, preservando de onde veio cada coisa."""
     e = {"etapa": etapa, "url": quadros[0]["url"] if quadros else "", "quadros": len(quadros),
          "titulo": quadros[0]["titulo"] if quadros else ""}
-    for campo in ("titulos", "botoes", "links", "inputs"):
+    for campo in ("titulos", "botoes", "links", "inputs", "avisos"):
         e[campo] = [x for q in quadros for x in q[campo]]
     e["rotulos"] = {k: v for q in quadros for k, v in q["rotulos"].items()}
     e["linhas_tabela"] = sum(q["linhas_tabela"] for q in quadros)
@@ -91,7 +96,8 @@ def diagnosticar(cred, saida, args_navegador=None, tempo_ms=45000):
     saida = Path(saida)
     saida.mkdir(parents=True, exist_ok=True)
     segredos = [cred["senha"], cred["usuario"]]
-    resultado = {"login": "nao_tentado", "captcha": False, "etapas": [], "hosts": [], "erro": None}
+    resultado = {"login": "nao_tentado", "captcha": False, "etapas": [], "hosts": [], "erro": None,
+                 "login_post": None}
     hosts = set()
 
     def registrar(page, etapa):
@@ -121,11 +127,28 @@ def diagnosticar(cred, saida, args_navegador=None, tempo_ms=45000):
                                              ":not([type=checkbox]):not([type=submit])").first
                 campo_usuario.fill(cred["usuario"])
                 campo_senha.fill(cred["senha"])
-                campo_senha.press("Enter")                 # uma unica tentativa
-                page.wait_for_load_state("networkidle", timeout=tempo_ms)
-                depois = registrar(page, "apos_login")
+                botao = page.get_by_role("button", name=_BOTAO_LOGIN).first
+                try:                                       # UMA tentativa; observa a resposta do envio
+                    with page.expect_response(lambda r: r.request.method == "POST", timeout=20000) as envio:
+                        botao.click() if botao.count() else campo_senha.press("Enter")
+                    resp = envio.value
+                    pu = urlsplit(resp.url)
+                    resultado["login_post"] = {"host": pu.netloc, "caminho": pu.path, "status": resp.status}
+                except PWTimeout:
+                    resultado["login"] = "sem_resposta"    # nada foi enviado: seguro tentar de novo numa proxima rodada
+                    resultado["erro"] = "o clique em login nao gerou nenhum POST em 20 s"
+                try:                                       # espera o formulario sumir (SPA ou navegacao)
+                    page.wait_for_selector("input[type=password]", state="detached", timeout=15000)
+                except PWTimeout:
+                    pass
+                try:
+                    page.wait_for_load_state("networkidle", timeout=tempo_ms)
+                except PWTimeout:
+                    pass
+                registrar(page, "apos_login")
                 falhou = bool(page.locator("input[type=password]:visible").count())
-                resultado["login"] = "falhou" if falhou else "ok"
+                if resultado["login"] != "sem_resposta":
+                    resultado["login"] = "falhou" if falhou else "ok"
                 if not falhou:
                     if _clicar_texto(page, "Caminhões"):
                         page.wait_for_load_state("networkidle", timeout=tempo_ms)

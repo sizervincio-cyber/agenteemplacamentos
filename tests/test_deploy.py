@@ -140,6 +140,12 @@ def test_preparar_so_acerta_o_dono_das_pastas_e_termina():
     assert "chown" in cmd and "10001:10001" in cmd
     for pasta in ("/dados", "/entrada", "/diagnostico", "/segredos"):
         assert pasta in cmd
+    # /segredos e 700 (dono 10001): sem CAP_DAC_READ_SEARCH o chown recursivo falharia e travaria portal e coletor
+    partes = [x.strip() for x in cmd.split("-c", 1)[1].split("&&")]
+    recursivo = [x for x in partes if "-R" in x]
+    assert recursivo and all("/segredos" not in x for x in recursivo)
+    assert any(x.startswith("chown 10001:10001") and "/segredos" in x and "-R" not in x for x in partes)
+    assert "||" not in cmd, "nao esconder falha: o preparar so passa se tudo foi acertado"
     montagens = sorted(v for v in PREPARAR["volumes"])
     assert montagens == ["/opt/agenteemplacamentos/dados:/dados", "/opt/agenteemplacamentos/diagnostico:/diagnostico",
                          "/opt/agenteemplacamentos/entrada:/entrada", "/opt/agenteemplacamentos/segredos:/segredos"]
