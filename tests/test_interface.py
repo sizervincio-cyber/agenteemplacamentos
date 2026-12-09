@@ -62,3 +62,8 @@ def test_html_acessivel_basico():
 def test_css_respeita_preferencias_do_usuario():
     assert "prefers-reduced-motion" in CSS and "prefers-color-scheme: dark" in CSS
     assert ":focus-visible" in CSS
+
+
+def test_tela_de_execucoes_mostra_o_estado_do_coletor():
+    assert "/api/coletor" in JS and "Coletor automático" in JS
+    assert "innerHTML" not in JS      # o texto do status entra sempre como texto, nunca como HTML

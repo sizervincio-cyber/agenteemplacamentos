@@ -1,4 +1,5 @@
-# Dependencias de EXECUCAO do portal (imagem Docker). openpyxl nao entra: so a ingestao le Excel.
+# Dependencias de EXECUCAO (imagem Docker): portal (fastapi) e coletor (openpyxl, le o export Excel).
 fastapi>=0.110,<1
 uvicorn>=0.29,<1
 itsdangerous>=2.1,<3
+openpyxl>=3.1,<4

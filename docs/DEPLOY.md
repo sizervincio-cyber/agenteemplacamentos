@@ -12,20 +12,35 @@ Servidor: VPS Hostinger `1879027`, Ubuntu 24.04 com Docker, 1 CPU e 4 GB, **comp
 | Acesso por túnel SSH | HTTPS/cifrado sem domínio nem certificado novos |
 | Imagem pronta no GHCR (sem `build` no Compose) | a API da Hostinger só aceita imagem pronta |
 | Dados fora da imagem, em `/opt/agenteemplacamentos/dados` montada `:ro` | a imagem nunca carrega dado pessoal |
-| Limites 256 MB, 0,5 CPU, 128 processos, `read_only`, sem capabilities | servidor pequeno e compartilhado |
+| Limites (portal 256 MB; coletor 512 MB, medido com export de 24,1 mil linhas × 54 colunas), 0,5 CPU, `read_only`, sem capabilities | servidor pequeno e compartilhado |
 
-## O que o seu computador envia
+## Como a base é atualizada (sem depender do seu computador)
 
-A base nasce no seu computador. O servidor recebe só uma **cópia** (unidirecional, por SSH, cifrada em trânsito):
+O serviço **`coletor`** roda no servidor, vigia `/opt/agenteemplacamentos/entrada/` a cada 60 s e aplica cada
+export com a própria skill `atualizar-emplacamentos` (mesma validação, backup e publicação; a skill não é editada).
+
+| Situação | O que o coletor faz |
+|---|---|
+| `.xlsx`/`.csv` novo, parado há 60 s ou mais (cópia terminou) | aplica com a skill, apaga da entrada e arquiva o bruto em `dados/exports/` |
+| Skill recusa (total diferente do card, chave repetida, arquivo ilegível) | nada é gravado; o arquivo vai para `entrada/rejeitados/` com um `.erro.json`; o painel mostra "Atenção" |
+| Base publicada danificada | restaura do último backup e tenta o arquivo de novo no ciclo seguinte |
+| Dois processos ao mesmo tempo | só um roda (trava de arquivo) |
+| Sem sinal por mais de 3 minutos | o painel em Execuções mostra "Parado" e o healthcheck do contêiner falha |
+
+Metadados opcionais ficam num arquivo ao lado, `NOME.xlsx.json`, por exemplo
+`{"esperado": 24103, "fonte_atualizada": "09/12/2026", "periodo": "01/08/2026 a 09/12/2026"}`. Com `esperado`, a skill
+confere o total do export com o card da página e recusa se divergir.
+
+**Primeira carga (ou envio manual).** No seu computador, copie um export para a entrada:
 
 ```bash
-deploy/enviar_snapshot.sh /caminho/para/dados root@2.25.95.244
+scp EXPORT.xlsx root@2.25.95.244:/opt/agenteemplacamentos/entrada/
 ```
 
-O script só envia se a skill disser `ok: true` (base íntegra e idêntica ao backup), grava via `rsync` (arquivo
-temporário e renomeação, então o portal nunca lê arquivo pela metade) e escreve apenas em
-`/opt/agenteemplacamentos/dados`. Rode depois de cada atualização da skill. Enquanto nada for enviado, o portal
-mostra "base ainda sem primeira carga".
+Em até 2 minutos a base aparece no portal. Os serviços `preparar` (acerta o dono das pastas e termina), `coletor` e
+`portal` sobem juntos no mesmo projeto Compose; o coletor não tem rede, porta nem login: só enxerga as duas pastas.
+
+O envio por snapshot (`deploy/enviar_snapshot.sh`) continua disponível como plano B, mas não é mais necessário.
 
 ## Acesso
 

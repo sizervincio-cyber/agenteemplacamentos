@@ -53,7 +53,7 @@
   const erroCartao = (e) => el('div', { class: 'cartao vazio', role: 'alert' }, el('strong', {}, 'Não foi possível carregar'), String(e.message || e));
   const carregando = () => el('p', { class: 'carregando', role: 'status' }, 'Carregando...');
   const vazioBase = () => el('div', { class: 'cartao vazio' }, el('strong', {}, 'A base ainda não tem a primeira carga'),
-    'Rode a skill atualizar-emplacamentos com você presente. Depois disso, os números aparecem aqui.');
+    'Solte o export (.xlsx ou .csv) na pasta de entrada do servidor. O coletor automático carrega sozinho, em até 2 minutos.');
 
   // ----------------------------------------------------------- componentes
   const selo = (nivel, texto) => el('span', { class: `selo selo--${nivel}` }, texto);
@@ -282,9 +282,27 @@
     } catch (e) { if (e.message !== 'sessao') limpar(lista).append(erroCartao(e)); }
   }
 
+  const ROTULO_ERRO = { total_diferente: 'Total diferente do card', chave_duplicada: 'Chave repetida com dados diferentes', sem_linhas: 'Export sem linhas',
+    formato: 'Arquivo ilegível', metadados: 'Metadados ilegíveis', validacao: 'Recusado pela validação', base_restaurada: 'Base restaurada do backup', backup: 'Falha no backup' };
+
+  function cartaoColetor(c) {
+    if (!c.existe) return el('section', { class: 'cartao' }, el('h2', {}, 'Coletor automático'), selo('neutro', 'Sem sinal'),
+      el('p', { class: 'mudo' }, 'O coletor ainda não registrou nenhum ciclo. Confira se o serviço do coletor está ligado no servidor.'));
+    const nivel = c.parado ? 'critico' : (c.ultimo_erro ? 'atencao' : 'ok');
+    const texto = c.parado ? 'Parado' : (c.ultimo_erro ? 'Atenção' : 'Em operação');
+    const s = c.ultimo_sucesso, e = c.ultimo_erro;
+    return el('section', { class: 'cartao', 'aria-label': 'Coletor automático' }, el('h2', {}, 'Coletor automático'), selo(nivel, texto),
+      el('p', { class: 'mudo' }, `Último sinal: ${data(c.batimento, true)} · aguardando: ${num(c.aguardando)} · recusados: ${num(c.rejeitados)}`),
+      s ? el('p', {}, `Última carga: ${data(s.quando, true)} · ${num(s.linhas_lidas)} linhas · ${num(s.novos)} novos · ${num(s.alterados)} alterados`) : el('p', { class: 'mudo' }, 'Nenhuma carga automática ainda.'),
+      e ? el('p', { role: 'alert' }, `${data(e.quando, true)} · ${ROTULO_ERRO[e.tipo] || e.tipo}: ${e.mensagem}`) : null);
+  }
+
   async function telaExecucoes() {
     const raiz = limpar(principal());
     raiz.append(el('div', { class: 'cab' }, el('div', {}, el('h1', {}, 'Execuções e saúde'), el('p', { class: 'mudo' }, 'Histórico das rodadas diárias da skill de atualização.'))));
+    const alvoColetor = el('div', {});
+    raiz.append(alvoColetor);
+    api('/api/coletor').then((c) => alvoColetor.append(cartaoColetor(c))).catch((e) => { if (e.message !== 'sessao') alvoColetor.append(erroCartao(e)); });
     const alvo = el('div', {}, carregando());
     raiz.append(alvo);
     try {

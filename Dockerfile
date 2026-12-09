@@ -10,6 +10,7 @@ COPY requirements-prod.txt .
 RUN pip install -r requirements-prod.txt
 
 COPY portal ./portal
+COPY coletor ./coletor
 COPY skill ./skill
 
 # Pasta da auditoria: precisa pertencer ao usuario do portal, senao o volume nasce do root e o login quebra.

@@ -93,3 +93,60 @@ def test_pasta_de_logs_pertence_ao_usuario_do_portal():
 def test_volume_de_logs_novo_para_nascer_com_o_dono_certo():
     # volume nomeado so herda o dono da imagem na criacao; o antigo (root) nao pode ser reaproveitado
     assert "agenteemplacamentos_logs" not in COMPOSE["volumes"]
+
+
+# ------------------------------------------------------------------ coletor automatico (servico irmao do portal)
+
+COLETOR = COMPOSE["services"].get("coletor", {})
+PREPARAR = COMPOSE["services"].get("preparar", {})
+
+
+def test_coletor_roda_a_mesma_imagem_sem_rede_e_sem_porta():
+    assert COLETOR, "servico 'coletor' ausente"
+    assert COLETOR["image"] == SERVICO["image"] and "build" not in COLETOR
+    assert COLETOR["container_name"] == "agenteemplacamentos-coletor"
+    assert COLETOR["network_mode"] == "none" and "ports" not in COLETOR and "networks" not in COLETOR
+    assert COLETOR["command"] == ["python", "-m", "coletor"]
+
+
+def test_coletor_so_enxerga_as_pastas_do_projeto():
+    montagens = sorted(v for v in COLETOR["volumes"] if str(v).startswith("/"))
+    assert montagens == ["/opt/agenteemplacamentos/dados:/dados", "/opt/agenteemplacamentos/entrada:/entrada"]
+
+
+def test_coletor_endurecido_e_com_limites():
+    assert COLETOR["read_only"] is True and COLETOR["cap_drop"] == ["ALL"]
+    assert "no-new-privileges:true" in COLETOR["security_opt"]
+    assert not COLETOR.get("privileged") and "pid" not in COLETOR and "user" not in COLETOR  # usa o uid 10001 da imagem
+    assert COLETOR["mem_limit"] and COLETOR["cpus"] and COLETOR["pids_limit"]
+    assert "coletor" in " ".join(COLETOR["healthcheck"]["test"]) and "--saude" in " ".join(COLETOR["healthcheck"]["test"])
+
+
+def test_memoria_do_coletor_cobre_o_pico_medido():
+    # medido com export sintetico 24,1 mil linhas x 54 colunas: pico ~290 MB na carga incremental
+    mem = str(COLETOR["mem_limit"]).lower()
+    mb = int(mem[:-1]) * (1024 if mem.endswith("g") else 1)
+    assert mb >= 512
+
+
+def test_preparar_so_acerta_o_dono_das_pastas_e_termina():
+    assert PREPARAR["image"] == SERVICO["image"] and PREPARAR["restart"] == "no"
+    assert PREPARAR["network_mode"] == "none" and str(PREPARAR["user"]) in ("0", "0:0", "root")
+    assert PREPARAR["cap_drop"] == ["ALL"] and PREPARAR["cap_add"] == ["CHOWN"]
+    assert PREPARAR["read_only"] is True
+    cmd = " ".join(PREPARAR["entrypoint"])
+    assert "chown" in cmd and "10001:10001" in cmd and "/dados" in cmd and "/entrada" in cmd
+    montagens = sorted(v for v in PREPARAR["volumes"])
+    assert montagens == ["/opt/agenteemplacamentos/dados:/dados", "/opt/agenteemplacamentos/entrada:/entrada"]
+
+
+def test_portal_e_coletor_esperam_a_preparacao():
+    for s in (SERVICO, COLETOR):
+        assert s["depends_on"]["preparar"]["condition"] == "service_completed_successfully"
+
+
+def test_imagem_leva_o_coletor_e_o_leitor_de_excel():
+    assert "COPY coletor ./coletor" in DOCKERFILE
+    prod = (RAIZ / "requirements-prod.txt").read_text(encoding="utf-8")
+    assert "openpyxl" in prod
+    assert "coletor" not in IGNORE

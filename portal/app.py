@@ -251,6 +251,10 @@ def criar_app(config):
     def alteracoes(pagina: int = Query(1, ge=1), por: int = Query(25, ge=1, le=200)):
         return base.alteracoes(pagina, por)
 
+    @app.get("/api/coletor", dependencies=[Depends(exigir_login)])
+    def coletor():
+        return base.coletor()
+
     @app.get("/api/execucoes", dependencies=[Depends(exigir_login)])
     def execucoes(limite: int = Query(50, ge=1, le=500)):
         return base.execucoes(limite)

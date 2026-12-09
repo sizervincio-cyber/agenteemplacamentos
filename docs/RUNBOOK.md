@@ -38,6 +38,9 @@ python -m uvicorn portal.app:app_do_ambiente --factory --host 127.0.0.1 --port 8
 
 ## 3. Rotina diária (ingestão)
 
+> **No servidor** a atualização é automática: o `coletor` carrega qualquer export solto em `/opt/agenteemplacamentos/entrada/`
+> (ver `docs/DEPLOY.md`). A rotina abaixo é a alternativa local, que depende do computador ligado.
+
 Agendamento no Claude Code Desktop, conforme a seção "Agendamento" da `SKILL.md`:
 **Scheduled > New task > Local**, frequência **Daily**, pasta de trabalho = a que contém `dados/`.
 

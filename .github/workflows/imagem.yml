@@ -39,6 +39,22 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" -H 'Content-Type: application/json' -d '{"senha":"senha-de-teste-ci"}' http://127.0.0.1:18765/api/login)" = "200"
           docker exec portal sh -c 'test -s /logs/auditoria.jsonl'
           docker logs portal | tail -5
+      - name: Teste de fumaca do coletor (sem rede, nao-root, carga real de um export sintetico)
+        run: |
+          mkdir -p ci/dados ci/entrada
+          python -c "from tests.sintetico import gerar_xlsx, linha_sintetica; gerar_xlsx('ci/entrada/export.xlsx', [linha_sintetica(i) for i in range(1, 61)])"
+          touch -d '10 minutes ago' ci/entrada/export.xlsx
+          sudo chown -R 10001:10001 ci
+          docker run -d --name coletor --network none --read-only --tmpfs /tmp --cap-drop ALL \
+            --security-opt no-new-privileges:true -e COLETOR_INTERVALO=5 -e COLETOR_ESTABILIDADE=1 \
+            -v "$PWD/ci/dados:/dados" -v "$PWD/ci/entrada:/entrada" "$IMAGEM:ci" python -m coletor
+          for i in $(seq 1 40); do test -s ci/dados/emplacamentos.db && break || sleep 1; done
+          test -s ci/dados/emplacamentos.db
+          test -z "$(ls ci/entrada/*.xlsx 2>/dev/null)"
+          sleep 6
+          docker exec coletor python -m coletor --saude
+          python -c "import json;s=json.load(open('ci/dados/coletor_status.json'));assert s['ultimo_sucesso']['linhas_lidas']==60 and s['ultimo_erro'] is None, s"
+          docker logs coletor | tail -5
       - name: Publicar no GHCR
         if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || github.ref == 'refs/heads/main'
         run: |

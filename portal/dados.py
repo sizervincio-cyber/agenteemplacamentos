@@ -53,6 +53,9 @@ def _like(texto):
     return "%" + texto.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
+STATUS_COLETOR = "coletor_status.json"   # escrito pelo coletor do servidor; so contagens, nunca dado pessoal
+
+
 class Base:
     def __init__(self, dados_dir, agora=None):
         self.dados = Path(dados_dir)
@@ -67,6 +70,17 @@ class Base:
         con.row_factory = sqlite3.Row
         con.execute("PRAGMA query_only = ON")
         return con
+
+    def coletor(self):
+        """Estado do coletor automatico (publicado por ele em coletor_status.json)."""
+        try:
+            st = json.loads((self.dados / STATUS_COLETOR).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"existe": False}
+        ts, intervalo = st.get("batimento_ts"), st.get("intervalo_s") or 60
+        parado = not isinstance(ts, (int, float)) or (time.time() - ts) > intervalo * 3
+        return {"existe": True, "parado": parado, **{k: st.get(k) for k in (
+            "batimento", "aguardando", "rejeitados", "ultimo_sucesso", "ultimo_erro")}}
 
     def existe(self):
         if not self.db.is_file() or self.db.stat().st_size == 0:
