@@ -150,9 +150,15 @@ def _tentar(page, cred, resultado, registrar, modo, tempo_ms, espera_s, destino,
         if _texto_visivel(page, _SEM_CAPACIDADE.pattern):
             raise Falha("capacidade_indisponivel", "Power BI: a capacidade nao esta disponivel (lado do site)")
         raise Falha("tela", resultado["erro"] or "nao cheguei em EXPORTAR EXCEL")
-    cartoes = _ler_cartoes(page)
+    for _ in range(20):                            # o Power BI pode demorar a preencher os cards: ate ~60 s
+        cartoes = _ler_cartoes(page)
+        erro = validar_cartoes(cartoes)
+        if not erro or erro[0] != "leitura":
+            break
+        page.wait_for_timeout(3000)
+    if erro and erro[0] == "leitura" and _texto_visivel(page, _SEM_CAPACIDADE.pattern):
+        raise Falha("capacidade_indisponivel", "Power BI: a capacidade nao esta disponivel (lado do site)")
     resultado["cartoes"] = {k: v for k, v in cartoes.items()}
-    erro = validar_cartoes(cartoes)
     if erro:
         raise Falha(*erro)
     _abrir_menu_da_tabela(page, resultado["cliques"])

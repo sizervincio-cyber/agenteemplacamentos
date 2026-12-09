@@ -49,7 +49,7 @@ DASH_PBI = """<!doctype html><html><head><title>Dashboard</title></head><body><h
 
 
 # Pagina de exportacao estilo Power BI: cards, tabela com "..." que so aparece ao passar o mouse, menu, dialogo e download.
-def exportar_pbi(prefiltro, mais_sem_rotulo, rede_ocupada=False):
+def exportar_pbi(prefiltro, mais_sem_rotulo, rede_ocupada=False, cards_atrasados=False):
     mais = ('<div id="mais" style="position:absolute;right:8px;top:6px;cursor:pointer">&bull;&bull;&bull;</div>'
             if mais_sem_rotulo else
             '<button id="mais" aria-label="Mais op&ccedil;&otilde;es" style="position:absolute;right:8px;top:6px">...</button>')
@@ -72,11 +72,15 @@ def exportar_pbi(prefiltro, mais_sem_rotulo, rede_ocupada=False):
 document.getElementById('exp').onclick=()=>{document.getElementById('menu').hidden=true;document.getElementById('dlg').hidden=false};
 document.getElementById('ok').onclick=async()=>{const m=document.querySelector('input[name=m]:checked').value;
 const r=await fetch('/baixar?modo='+m);if(!r.ok){document.getElementById('erro').textContent='N\u00e3o foi poss\u00edvel criar o arquivo';return}
-const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='TABELA DE EXPORTA\u00c7\u00c3O.xlsx';document.body.appendChild(a);a.click()}</script>%s</body></html>""" % (prefiltro, mais, PING if rede_ocupada else "")
+const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='TABELA DE EXPORTA\u00c7\u00c3O.xlsx';document.body.appendChild(a);a.click()}</script>%s%s</body></html>""" % (prefiltro, mais, PING if rede_ocupada else "", ATRASO_CARDS if cards_atrasados else "")
 
 
 PING = "<script>setInterval(()=>fetch('/ping').catch(()=>0),250)</script>"
 
+
+# Power BI lento: os cards nascem vazios e o texto chega 6 s depois
+ATRASO_CARDS = """<script>const cs=[...document.querySelectorAll('.visual-card,.visual-slicer')];const tx=cs.map(c=>c.innerHTML);
+cs.forEach(c=>c.innerHTML='');setTimeout(()=>cs.forEach((c,i)=>c.innerHTML=tx[i]),6000)</script>"""
 
 SEM_CAPACIDADE = """<!doctype html><html><body><h1>DASHBOARD</h1><div role="dialog"><p>A capacidade n&atilde;o est&aacute; dispon&iacute;vel</p>
 <button>Ver detalhes</button><button>Fechar</button></div></body></html>"""
@@ -94,7 +98,7 @@ def xlsx_falso():
 
 
 def iniciar(com_captcha=False, spa=False, menu_pbi=False, exportacao=False, falhas_export=0, mais_sem_rotulo=False,
-            prefiltro="Apenas PJ e PF | Caminh&atilde;o | Segmentos Pesados e Semi-Pesados", rede_ocupada=False, sem_capacidade=False):
+            prefiltro="Apenas PJ e PF | Caminh&atilde;o | Segmentos Pesados e Semi-Pesados", rede_ocupada=False, sem_capacidade=False, cards_atrasados=False):
     menu_pbi = menu_pbi or exportacao
     chamadas = {"login": 0, "downloads": [], "falhas": falhas_export}
 
@@ -128,7 +132,7 @@ def iniciar(com_captcha=False, spa=False, menu_pbi=False, exportacao=False, falh
             elif caminho == "/dashboard-truck/exportar":
                 if not self._logado():
                     return self._login()
-                self._enviar(exportar_pbi(prefiltro, mais_sem_rotulo, rede_ocupada) if exportacao else EXPORTAR)
+                self._enviar(exportar_pbi(prefiltro, mais_sem_rotulo, rede_ocupada, cards_atrasados) if exportacao else EXPORTAR)
             elif caminho == "/baixar":
                 chamadas["downloads"].append(parse_qs(self.path.partition("?")[2]).get("modo", [""])[0])
                 if chamadas["falhas"] > 0:
