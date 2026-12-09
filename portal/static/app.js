@@ -188,7 +188,7 @@
         el('button', { class: 'btn', type: 'button', id: 'exportar' }, 'Exportar CSV'));
       const resultado = el('div', { 'aria-live': 'polite' });
       raiz.append(el('div', { class: 'cab' }, el('div', {}, el('h1', {}, 'Novos emplacamentos'),
-        el('p', { class: 'mudo' }, 'Placa, chassi e identificadores aparecem mascarados. Use "Ver completo" para um registro por vez (fica registrado).'))), form, resultado);
+        el('p', { class: 'mudo' }, 'Chassi, contatos, endereço e nome da empresa aparecem mascarados (placa e CNPJ são abertos). Use "Ver completo" para um registro por vez (fica registrado).'))), form, resultado);
       const lerForm = () => { for (const k of ['carga', 'marca', 'modelo', 'uf', 'municipio', 'de', 'ate', 'q']) estadoNovos[k] = form.elements[k].value.trim(); };
       const filtrosApi = () => { const { pagina, ...f } = estadoNovos; return f; };
       form.addEventListener('submit', (ev) => {

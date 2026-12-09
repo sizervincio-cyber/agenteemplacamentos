@@ -109,11 +109,11 @@ def test_filtros_marca_uf_e_periodo(base_sintetica):
     assert all(l["uf"] == "SP" and "2026-09-01" <= l["data_emplacamento"] <= "2026-09-30" for l in r["linhas"])
 
 
-def test_placa_e_chassi_vem_mascarados_por_padrao(base_sintetica):
+def test_chassi_vem_mascarado_e_placa_aparece_por_decisao_do_dono(base_sintetica):
     r = Base(base_sintetica["dados"]).novos({"carga": "todas"}, por=100)
     for l in r["linhas"]:
         assert "*" in l["chassi"] and not l["chassi"].startswith("SINT0")
-        assert "*" in l["placa"]
+        assert "*" not in l["placa"] and l["placa"].startswith("SIN")  # decisao do dono: placa sem mascara
         assert "*" in l["proprietario"]
         assert "Ficticio" not in l["proprietario"]
         assert "chave" not in l

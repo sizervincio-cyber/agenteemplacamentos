@@ -118,7 +118,7 @@ def test_respostas_nunca_trazem_dado_pessoal_cru(logado):
                  "/api/filtros", "/api/mercado?dimensao=marca", "/api/serie",
                  "/api/novos?carga=todas&q=SINT0000000000007"]:
         corpo = logado.get(rota).text
-        assert "SINT0000" not in corpo and "Ficticio" not in corpo and "SIN7A07" not in corpo, rota
+        assert "SINT0000" not in corpo and "Ficticio" not in corpo, rota  # chassi e proprietario nunca crus; placa e aberta por decisao do dono
 
 
 def test_novos_com_filtros_e_paginacao(logado):

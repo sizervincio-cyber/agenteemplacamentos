@@ -20,9 +20,9 @@ def test_chassi_muito_curto_nao_vaza():
 
 def test_colunas_sensiveis_por_nome():
     p = {"chassi": "chassi", "placa": "placa"}
-    for slug in ("chassi", "placa", "cpf_cnpj", "cnpj", "proprietario", "telefone", "e_mail", "nome_comprador"):
+    for slug in ("chassi", "cpf_cnpj", "cpf", "proprietario", "telefone", "e_mail", "nome_comprador"):
         assert tipo_sensivel(slug, p) is not None, slug
-    for slug in ("marca", "modelo", "uf", "municipio", "data_emplacamento", "chassis_enriquecidos"):
+    for slug in ("marca", "modelo", "uf", "municipio", "data_emplacamento", "chassis_enriquecidos", "placa", "cnpj"):
         assert tipo_sensivel(slug, p) is None, slug
 
 
@@ -67,3 +67,35 @@ def test_limpar_zera_a_contagem():
     assert lim.bloqueado("ip")
     lim.limpar("ip")
     assert not lim.bloqueado("ip")
+
+
+# Nomes de coluna do export real (54 colunas; so os NOMES, nenhum dado). Dado de contato e endereco ficam
+# mascarados por padrao; o que e analise de mercado (modelo, UF, cidade, concessionaria, CNAE) fica visivel.
+SLUGS_REAIS_SENSIVEIS = (
+    "nome_empresa", "log_descricao", "log_numero", "log_complemento", "log_bairro", "log_cep",
+    "telefone1", "telefone2", "telefone3", "telefone4", "telefone5", "celular1", "celular2", "ddd_celular1",
+    "ddd_celular2", "email",
+
+)
+SLUGS_REAIS_ABERTOS = (
+    "placa", "cnpj_empresa", "cnpj_concessionario_emplacamento",  # abertos por decisao do dono
+    "data_emplacamento", "cod_modelo", "modelo", "marca", "segmento", "subsegmento", "tracao", "potencia",
+    "motorizacao", "combustivel", "concessionario_emplacamento", "cod_municipio_emplacamento",
+    "municipio_emplacamento", "estado_emplacamento", "concessao_scania", "casa_scania", "ano_fabricacao",
+    "ano_modelo", "tipo_pessoa", "classificacao_scania", "empresa_matriz_filial", "data_abertura_rf", "cnae_rf",
+    "atividade_economica", "cnae_agrupado", "log_cidade", "log_estado", "ddd1",
+    "cidade_matriz", "uf_matriz",
+)
+
+
+def test_colunas_reais_de_contato_e_endereco_sao_mascaradas():
+    p = {"chassi": "chassi", "placa": "placa"}
+    for slug in SLUGS_REAIS_SENSIVEIS:
+        assert tipo_sensivel(slug, p) is not None, f"{slug} deveria vir mascarada"
+    for slug in SLUGS_REAIS_ABERTOS:
+        assert tipo_sensivel(slug, p) is None, f"{slug} deveria ficar visivel (analise de mercado)"
+
+
+def test_uf_do_export_real_e_reconhecida():
+    from portal.dados import ALIASES
+    assert "estado_emplacamento" in ALIASES["uf"]

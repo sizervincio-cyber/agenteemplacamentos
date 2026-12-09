@@ -27,7 +27,7 @@ A base tem placa e chassi de pessoas físicas.
 
 - O repositório nunca contém dados reais (ver `.gitignore`). Os testes usam dados **sintéticos**,
   gerados pela própria skill em diretório temporário.
-- Placa, chassi e outros identificadores vêm **mascarados** por padrão. Ver o valor completo
+- Chassi, nome da empresa, endereço, telefones, celulares e e-mail vêm **mascarados** por padrão (placa e CNPJ aparecem abertos, por decisão do dono do portal). Ver o valor completo
   exige ação explícita, que fica registrada no log de auditoria (sem o dado).
 - Exportação CSV é limitada e registrada.
 

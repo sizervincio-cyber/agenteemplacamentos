@@ -13,7 +13,9 @@ from collections import defaultdict, deque
 # ------------------------------------------------------------------ mascaramento
 
 _SENSIVEL = re.compile(
-    r"(^|_)(cpf|cnpj|documento|telefone|celular|email|e_mail|proprietario|endereco|renavam|comprador)(_|$)")
+    r"(^|_)(cpf|documento|telefone\d*|celular\d*|email|e_mail|proprietario|endereco|renavam|comprador|"
+    r"cep|logradouro|razao_social|nome_empresa|nome_cliente)(_|$)"
+    r"|^log_(descricao|numero|complemento|bairro)$")
 _ALIAS_CHASSI = {"chassi", "chassis", "numero_chassi", "n_chassi"}
 _ALIAS_PLACA = {"placa", "placa_veiculo"}
 
@@ -23,8 +25,8 @@ def tipo_sensivel(slug, papeis=None):
     papeis = papeis or {}
     if slug == papeis.get("chassi") or slug in _ALIAS_CHASSI:
         return "chassi"
-    if slug == papeis.get("placa") or slug in _ALIAS_PLACA:
-        return "placa"
+    # DECISAO DO DONO DO PORTAL: placa e CNPJ aparecem sem mascara (CNPJ e dado de empresa; nao ha CPF nessa
+    # coluna no export real). Chassi, contato, endereco e nome continuam mascarados.
     if _SENSIVEL.search(slug):
         return "generico"
     return None

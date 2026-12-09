@@ -78,7 +78,7 @@ Nunca edite `emplacamentos.db`, backups ou CSVs na mão.
 
 ## 7. Segurança e LGPD
 
-- Placa, chassi e identificadores saem **mascarados**. "Ver completo" mostra um registro por vez, com limite por minuto,
+- Chassi, nome da empresa, endereço, telefones, celulares e e-mail saem **mascarados** (placa e CNPJ são abertos, por decisão do dono). "Ver completo" mostra um registro por vez, com limite por minuto,
   e grava no log de auditoria **só o número da linha** (nunca o dado).
 - Auditoria: `logs/auditoria.jsonl` (login, falhas, revelações, exportações). Revise de tempos em tempos.
 - Exportação CSV: mascarada, limitada (`PORTAL_LIMITE_EXPORT`) e registrada.

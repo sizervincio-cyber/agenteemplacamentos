@@ -32,7 +32,7 @@ ALIASES = {
     "modelo": ["modelo", "modelo_veiculo", "modelo_comercial"],
     "data": ["data_emplacamento", "data_do_emplacamento", "dt_emplacamento", "data_de_emplacamento",
              "emplacamento", "data"],
-    "uf": ["uf", "estado", "uf_emplacamento", "uf_do_emplacamento"],
+    "uf": ["uf", "estado", "uf_emplacamento", "uf_do_emplacamento", "estado_emplacamento"],
     "municipio": ["municipio", "cidade", "municipio_emplacamento", "municipio_do_emplacamento"],
 }
 SEM_VALOR = "(sem valor)"
