@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from playwright.sync_api import TimeoutError as PWTimeout
 from playwright.sync_api import sync_playwright
 
 from buscador.diagnostico import (_assentar, _clicar_texto, _entrar, _estrutura, _foto, _ir_para_exportar, _juntar,
@@ -81,7 +82,10 @@ def _abrir_menu_da_tabela(page, cliques):
 def _tentar(page, cred, resultado, registrar, modo, tempo_ms, espera_s, destino, agora, logins):
     """Uma tentativa completa numa aba. Devolve (dados do arquivo) ou levanta Falha."""
     page.goto(cred["url"], wait_until="domcontentloaded")
-    page.wait_for_load_state("networkidle", timeout=tempo_ms)
+    try:                                           # o Power BI quase nunca fica 'networkidle': nao e erro
+        page.wait_for_load_state("networkidle", timeout=tempo_ms)
+    except PWTimeout:
+        pass
     if page.locator("input[type=password]:visible").count():
         if logins[0] >= 1:
             raise Falha("login", "a sessao caiu; nao tento logar de novo na mesma rodada")

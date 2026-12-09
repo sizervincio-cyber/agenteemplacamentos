@@ -137,8 +137,9 @@ def _clicar_texto(page, padrao, espera_s=30, cliques=None, etapa=""):
     for _ in range(espera_s):
         for fr in page.frames:
             try:
-                alvo = fr.get_by_text(regex).first
-                if alvo.count() and alvo.is_visible():
+                # o Power BI tem copias ocultas do mesmo texto: procura a primeira VISIVEL, nao so a primeira
+                alvo = next((a for a in fr.get_by_text(regex).all()[:20] if a.is_visible()), None)
+                if alvo is not None:
                     if cliques is not None:
                         cliques.append({"etapa": etapa, "alvo": curto(alvo.evaluate(_JS_ALVO))})
                     alvo.click(timeout=5000)
@@ -214,7 +215,10 @@ def _assentar(page, tempo_ms):
 def _entrar(page, cred, resultado, registrar, tempo_ms):
     """Abre a URL e faz login com UMA unica tentativa. Devolve True se entrou; senao deixa o motivo em resultado."""
     page.goto(cred["url"], wait_until="domcontentloaded")
-    page.wait_for_load_state("networkidle", timeout=tempo_ms)
+    try:
+        page.wait_for_load_state("networkidle", timeout=tempo_ms)
+    except PWTimeout:
+        pass
     login = registrar(page, "login")
     campo_senha = page.locator("input[type=password]:visible").first
     if login["captcha"]:

@@ -49,7 +49,7 @@ DASH_PBI = """<!doctype html><html><head><title>Dashboard</title></head><body><h
 
 
 # Pagina de exportacao estilo Power BI: cards, tabela com "..." que so aparece ao passar o mouse, menu, dialogo e download.
-def exportar_pbi(prefiltro, mais_sem_rotulo):
+def exportar_pbi(prefiltro, mais_sem_rotulo, rede_ocupada=False):
     mais = ('<div id="mais" style="position:absolute;right:8px;top:6px;cursor:pointer">&bull;&bull;&bull;</div>'
             if mais_sem_rotulo else
             '<button id="mais" aria-label="Mais op&ccedil;&otilde;es" style="position:absolute;right:8px;top:6px">...</button>')
@@ -62,6 +62,7 @@ def exportar_pbi(prefiltro, mais_sem_rotulo):
 <div class="visual-container vc" style="left:19px;top:160px;width:725px;height:38px"><div class="visual-card" aria-label="ROTULO_PREFILTRO">Pr&eacute;-Filtros realizados: %s</div></div>
 <div class="visual-container vc" id="tab" style="left:28px;top:201px;width:900px;height:300px"><div class="visual-tableEx" aria-label="TABELA DE EXPORTA&Ccedil;&Atilde;O " style="position:relative;height:300px">%s
 <table><tr><th>CHASSI</th><th>PLACA</th></tr><tr><td>SINT0000000000001</td><td>SIN1A01</td></tr></table></div></div>
+<span style="display:none">Exportar dados</span>
 <div id="menu" hidden style="position:absolute;left:800px;top:230px"><div id="exp" style="cursor:pointer">Exportar dados</div></div>
 <div id="dlg" hidden style="position:absolute;left:300px;top:150px;background:#fff;border:1px solid #000">Quais dados voc&ecirc; deseja exportar?
 <label><input type="radio" name="m" value="layout" checked> Dados com layout atual</label>
@@ -71,7 +72,10 @@ def exportar_pbi(prefiltro, mais_sem_rotulo):
 document.getElementById('exp').onclick=()=>{document.getElementById('menu').hidden=true;document.getElementById('dlg').hidden=false};
 document.getElementById('ok').onclick=async()=>{const m=document.querySelector('input[name=m]:checked').value;
 const r=await fetch('/baixar?modo='+m);if(!r.ok){document.getElementById('erro').textContent='N\u00e3o foi poss\u00edvel criar o arquivo';return}
-const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='TABELA DE EXPORTA\u00c7\u00c3O.xlsx';document.body.appendChild(a);a.click()}</script></body></html>""" % (prefiltro, mais)
+const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='TABELA DE EXPORTA\u00c7\u00c3O.xlsx';document.body.appendChild(a);a.click()}</script>%s</body></html>""" % (prefiltro, mais, PING if rede_ocupada else "")
+
+
+PING = "<script>setInterval(()=>fetch('/ping').catch(()=>0),250)</script>"
 
 
 def xlsx_falso():
@@ -86,7 +90,7 @@ def xlsx_falso():
 
 
 def iniciar(com_captcha=False, spa=False, menu_pbi=False, exportacao=False, falhas_export=0, mais_sem_rotulo=False,
-            prefiltro="Apenas PJ e PF | Caminh&atilde;o | Segmentos Pesados e Semi-Pesados"):
+            prefiltro="Apenas PJ e PF | Caminh&atilde;o | Segmentos Pesados e Semi-Pesados", rede_ocupada=False):
     menu_pbi = menu_pbi or exportacao
     chamadas = {"login": 0, "downloads": [], "falhas": falhas_export}
 
@@ -116,11 +120,11 @@ def iniciar(com_captcha=False, spa=False, menu_pbi=False, exportacao=False, falh
         def do_GET(self):
             caminho = self.path.split("?")[0]
             if caminho in ("/", "/dashboard-truck"):
-                self._enviar(DASH_PBI if menu_pbi else DASH) if self._logado() else self._login()
+                self._enviar((DASH_PBI + (PING if rede_ocupada else "")) if menu_pbi else DASH) if self._logado() else self._login()
             elif caminho == "/dashboard-truck/exportar":
                 if not self._logado():
                     return self._login()
-                self._enviar(exportar_pbi(prefiltro, mais_sem_rotulo) if exportacao else EXPORTAR)
+                self._enviar(exportar_pbi(prefiltro, mais_sem_rotulo, rede_ocupada) if exportacao else EXPORTAR)
             elif caminho == "/baixar":
                 chamadas["downloads"].append(parse_qs(self.path.partition("?")[2]).get("modo", [""])[0])
                 if chamadas["falhas"] > 0:

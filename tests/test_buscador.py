@@ -286,7 +286,7 @@ def test_exportacao_funciona_quando_os_tres_pontos_nao_tem_rotulo(tmp_path):
 
 
 def test_falha_do_powerbi_tenta_aba_nova_e_depois_dados_resumidos(tmp_path):
-    srv, url, chamadas = site_falso.iniciar(exportacao=True, falhas_export=2)
+    srv, url, chamadas = site_falso.iniciar(exportacao=True, falhas_export=2, rede_ocupada=True)
     try:
         r, destino = exportar_em(url, tmp_path)
     finally:
