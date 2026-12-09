@@ -53,7 +53,7 @@ def exportar_pbi(prefiltro, mais_sem_rotulo, rede_ocupada=False):
     mais = ('<div id="mais" style="position:absolute;right:8px;top:6px;cursor:pointer">&bull;&bull;&bull;</div>'
             if mais_sem_rotulo else
             '<button id="mais" aria-label="Mais op&ccedil;&otilde;es" style="position:absolute;right:8px;top:6px">...</button>')
-    return """<!doctype html><html><head><title>Exportar</title><style>#mais{display:none}#tab:hover #mais{display:block}
+    return """<!doctype html><html><head><title>Exportar</title><style>#menu:not([hidden]){display:flex;flex-direction:column}#mais{display:none}#tab:hover #mais{display:block}
 .vc{position:absolute}</style></head><body><h1>EXPORTAR EXCEL</h1>
 <div class="visual-container vc" style="left:29px;top:95px;width:431px;height:58px"><div class="visual-card" aria-label="QUANTIDADE DE REGISTROS: 24.103.">QUANTIDADE DE REGISTROS: 24.103</div></div>
 <div class="visual-container vc" style="left:853px;top:43px;width:243px;height:34px"><div class="visual-card" aria-label="ULTIMA ATUALIZACAO">&Uacute;LTIMA ATUALIZA&Ccedil;&Atilde;O: 02/12/2026</div></div>
@@ -63,7 +63,7 @@ def exportar_pbi(prefiltro, mais_sem_rotulo, rede_ocupada=False):
 <div class="visual-container vc" id="tab" style="left:28px;top:201px;width:900px;height:300px"><div class="visual-tableEx" aria-label="TABELA DE EXPORTA&Ccedil;&Atilde;O " style="position:relative;height:300px">%s
 <table><tr><th>CHASSI</th><th>PLACA</th></tr><tr><td>SINT0000000000001</td><td>SIN1A01</td></tr></table></div></div>
 <span style="display:none">Exportar dados</span>
-<div id="menu" hidden style="position:absolute;left:800px;top:230px"><div id="exp" style="cursor:pointer">Exportar dados</div></div>
+<div id="menu" role="menu" hidden style="position:absolute;left:800px;top:230px"><button role="menuitem"><span>Mostrar como uma tabela</span></button><button id="exp" role="menuitem"><span style="pointer-events:none">Exportar dados</span></button><button role="menuitem"><span>Obter insights</span></button><button role="menuitem"><span>Destaque</span></button><button role="menuitem"><span>Classificar em ordem decrescente</span></button><button role="menuitem"><span>Classificar por</span></button></div>
 <div id="dlg" hidden style="position:absolute;left:300px;top:150px;background:#fff;border:1px solid #000">Quais dados voc&ecirc; deseja exportar?
 <label><input type="radio" name="m" value="layout" checked> Dados com layout atual</label>
 <label><input type="radio" name="m" value="resumido"> Dados resumidos</label>
@@ -78,6 +78,10 @@ const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a
 PING = "<script>setInterval(()=>fetch('/ping').catch(()=>0),250)</script>"
 
 
+SEM_CAPACIDADE = """<!doctype html><html><body><h1>DASHBOARD</h1><div role="dialog"><p>A capacidade n&atilde;o est&aacute; dispon&iacute;vel</p>
+<button>Ver detalhes</button><button>Fechar</button></div></body></html>"""
+
+
 def xlsx_falso():
     import io
     from openpyxl import Workbook
@@ -90,7 +94,7 @@ def xlsx_falso():
 
 
 def iniciar(com_captcha=False, spa=False, menu_pbi=False, exportacao=False, falhas_export=0, mais_sem_rotulo=False,
-            prefiltro="Apenas PJ e PF | Caminh&atilde;o | Segmentos Pesados e Semi-Pesados", rede_ocupada=False):
+            prefiltro="Apenas PJ e PF | Caminh&atilde;o | Segmentos Pesados e Semi-Pesados", rede_ocupada=False, sem_capacidade=False):
     menu_pbi = menu_pbi or exportacao
     chamadas = {"login": 0, "downloads": [], "falhas": falhas_export}
 
@@ -120,7 +124,7 @@ def iniciar(com_captcha=False, spa=False, menu_pbi=False, exportacao=False, falh
         def do_GET(self):
             caminho = self.path.split("?")[0]
             if caminho in ("/", "/dashboard-truck"):
-                self._enviar((DASH_PBI + (PING if rede_ocupada else "")) if menu_pbi else DASH) if self._logado() else self._login()
+                self._enviar(SEM_CAPACIDADE if sem_capacidade else (DASH_PBI + (PING if rede_ocupada else "")) if menu_pbi else DASH) if self._logado() else self._login()
             elif caminho == "/dashboard-truck/exportar":
                 if not self._logado():
                     return self._login()

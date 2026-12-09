@@ -62,7 +62,7 @@ chown -R 10001:10001 /opt/agenteemplacamentos/segredos
 ```
 
 **Rotina diária (automática).** O contêiner fica de pé (`python -m buscador agendar`) e, a partir de
-`BUSCADOR_HORARIO` (padrão 06:30, Brasília), faz **uma** exportação por dia:
+`BUSCADOR_HORARIO` (08:30, Brasília), faz **uma** exportação por dia:
 
 1. Login com **uma única tentativa** (captcha: para antes de digitar).
 2. Ícone ☰ do canto superior direito do relatório → **EXPORTAR EXCEL**.
@@ -75,7 +75,9 @@ chown -R 10001:10001 /opt/agenteemplacamentos/segredos
 
 Falha do Power BI: aba nova (token novo) e mais uma tentativa; depois **Dados resumidos**; depois desiste sem escrever
 nada. No máximo **2 rodadas por dia**, com 1 hora entre elas; após um sucesso, só no dia seguinte. `BUSCADOR_AO_INICIAR=1`
-faz a primeira rodada logo ao subir (se ainda não houve rodada no dia).
+faz a primeira rodada logo ao subir (se ainda não houve rodada no dia). Rodada manual: troque o código em
+`BUSCADOR_FORCAR` e reimplante; ela roda **uma vez** por código, mesmo acima do limite do dia.
+Se o Power BI responder "A capacidade não está disponível" (lado do site), o robô para na hora, sem insistir.
 
 Onde olhar: portal → **Execuções e saúde** → cartão **Robô do BI** (status e fotos desfocadas de cada tela); log do contêiner (linha `EXPORTACAO ok=... categoria=... esperado=...`; na falha, também o mapa `ETAPA`),
 `diagnostico/agenda.json` (resumo da última rodada) e `diagnostico/ultima_exportacao.json`.

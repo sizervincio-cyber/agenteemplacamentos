@@ -34,7 +34,10 @@ def _exportar_agora():
 def _relatar(r):
     if not r.get("ok"):
         _imprimir_etapas(r)               # so na falha: o mapa das telas ajuda a ver onde parou
-    tent = ",".join(f"{t['n']}:{'ok' if t['ok'] else t.get('categoria')}" for t in r.get("tentativas", []))
+    tent = " | ".join(f"{t['n']}:{'ok' if t['ok'] else t.get('categoria')}" + ("" if t["ok"] else f" ({t.get('motivo')})")
+                      for t in r.get("tentativas", []))
+    if not r.get("ok"):
+        print("CLIQUES " + json.dumps(r.get("cliques", []), ensure_ascii=False, separators=(",", ":")), flush=True)
     print(f"EXPORTACAO ok={r.get('ok')} categoria={r.get('categoria')} motivo={r.get('motivo')} "
           f"esperado={r.get('esperado')} fonte_atualizada={r.get('fonte_atualizada')} arquivo={r.get('arquivo')} "
           f"tentativas={tent}", flush=True)
@@ -59,7 +62,8 @@ def main(argv=None):
                 return {"ok": False, "categoria": "credenciais", "motivo": str(e)}
 
         laco(Path(_saida()) / "agenda.json", horario, primeira, rodar,
-             intervalo_s=int(os.environ.get("BUSCADOR_INTERVALO", "60")), ao_terminar=_relatar)
+             intervalo_s=int(os.environ.get("BUSCADOR_INTERVALO", "60")), ao_terminar=_relatar,
+             forcar=os.environ.get("BUSCADOR_FORCAR") or None)
         return 0
     try:
         cred = carregar_credenciais(os.environ.get("BI_CREDENCIAIS", ARQUIVO_PADRAO))

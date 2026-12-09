@@ -316,3 +316,14 @@ def test_prefiltro_diferente_aborta_antes_de_baixar(tmp_path):
         srv.shutdown()
     assert r["ok"] is False and r["categoria"] == "prefiltro_diferente"
     assert chamadas["downloads"] == [] and arquivos(destino) == []
+
+
+def test_capacidade_do_powerbi_indisponivel_para_na_hora_sem_insistir(tmp_path):
+    srv, url, chamadas = site_falso.iniciar(exportacao=True, sem_capacidade=True)
+    try:
+        r, destino = exportar_em(url, tmp_path)
+    finally:
+        srv.shutdown()
+    assert r["ok"] is False and r["categoria"] == "capacidade_indisponivel"
+    assert len(r["tentativas"]) == 1 and arquivos(destino) == []
+    assert r["tentativas"][0]["motivo"]                   # cada tentativa guarda o proprio motivo

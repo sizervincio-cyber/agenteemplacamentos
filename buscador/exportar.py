@@ -19,6 +19,8 @@ from buscador.diagnostico import (_assentar, _clicar_texto, _entrar, _estrutura,
 from buscador.mapa import curto, ler_cartoes, ocultar, validar_cartoes
 
 MODOS = ("Dados com layout atual", "Dados com layout atual", "Dados resumidos")    # 1a, aba nova, resumido
+_SEM_CAPACIDADE = re.compile(r"capacidade n[aã]o est[aá] dispon[ií]vel|capacity (is )?not available", re.I)
+_DIALOGO = re.compile(r"quais dados voc[eê] deseja exportar|dados com layout atual", re.I)
 _ERRO_TELA = re.compile(r"n[aã]o foi poss[ií]vel|resultou em um erro|token de acesso expirou|erro ao exportar", re.I)
 
 _JS_CARTOES = """() => [...document.querySelectorAll('visual-container, visual-container-modern, .visual-container, .visualContainer')]
@@ -79,6 +81,54 @@ def _abrir_menu_da_tabela(page, cliques):
     tabela.click(position={"x": max(caixa["width"] - 18, 1), "y": 14}, force=True, timeout=5000)
 
 
+def _visivel(page, regex):
+    for fr in page.frames:
+        try:
+            if any(a.is_visible() for a in fr.get_by_text(regex).all()[:10]):
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def _abrir_dialogo_exportar(page, cliques):
+    """Clica em 'Exportar dados' no menu dos tres pontos e CONFIRMA que o dialogo abriu.
+    Tenta, em ordem: item de menu por papel, clique forcado, teclado (foco + Enter) e, por ultimo, o texto visivel."""
+    nome = re.compile(r"^\s*exportar\s*dados\s*$|^\s*export\s*data\s*$", re.I)
+    for metodo in ("papel", "forcado", "teclado", "texto"):
+        for fr in page.frames:
+            try:
+                if metodo == "texto":
+                    itens = [a for a in fr.get_by_text(nome).all()[:10] if a.is_visible()]
+                else:
+                    itens = [a for papel in ("menuitem", "button", "option")
+                             for a in fr.get_by_role(papel, name=nome).all()[:5] if a.is_visible()]
+                if not itens:
+                    continue
+                alvo = itens[0]
+                if metodo == "teclado":
+                    alvo.focus(timeout=3000)
+                    alvo.press("Enter", timeout=3000)
+                else:
+                    alvo.click(timeout=5000, force=(metodo == "forcado"))
+                cliques.append({"etapa": "exportar_dados", "alvo": f"metodo={metodo}"})
+                for _ in range(10):
+                    page.wait_for_timeout(500)
+                    if _visivel(page, _DIALOGO):
+                        return
+                break                                     # clicou mas o dialogo nao abriu: proximo metodo
+            except Exception as e:
+                cliques.append({"etapa": "exportar_dados", "alvo": f"metodo={metodo} erro={type(e).__name__}"})
+                continue
+        if not _visivel(page, re.compile(r"exportar\s*dados", re.I)):
+            # o menu fechou: reabre para o proximo metodo
+            try:
+                _abrir_menu_da_tabela(page, cliques)
+            except Exception:
+                pass
+    raise Falha("tela", "cliquei em Exportar dados mas o dialogo de exportacao nao abriu")
+
+
 def _tentar(page, cred, resultado, registrar, modo, tempo_ms, espera_s, destino, agora, logins):
     """Uma tentativa completa numa aba. Devolve (dados do arquivo) ou levanta Falha."""
     page.goto(cred["url"], wait_until="domcontentloaded")
@@ -94,7 +144,11 @@ def _tentar(page, cred, resultado, registrar, modo, tempo_ms, espera_s, destino,
             raise Falha("login", resultado["erro"] or "login nao concluiu")
     else:
         _assentar(page, tempo_ms)
+    if _texto_visivel(page, _SEM_CAPACIDADE.pattern):
+        raise Falha("capacidade_indisponivel", "Power BI: a capacidade nao esta disponivel (lado do site)")
     if not _ir_para_exportar(page, resultado, registrar, tempo_ms):
+        if _texto_visivel(page, _SEM_CAPACIDADE.pattern):
+            raise Falha("capacidade_indisponivel", "Power BI: a capacidade nao esta disponivel (lado do site)")
         raise Falha("tela", resultado["erro"] or "nao cheguei em EXPORTAR EXCEL")
     cartoes = _ler_cartoes(page)
     resultado["cartoes"] = {k: v for k, v in cartoes.items()}
@@ -103,9 +157,7 @@ def _tentar(page, cred, resultado, registrar, modo, tempo_ms, espera_s, destino,
         raise Falha(*erro)
     _abrir_menu_da_tabela(page, resultado["cliques"])
     registrar(page, "menu_tabela")
-    if not _clicar_texto(page, r"exportar\s*dados|export\s*data", espera_s=10, cliques=resultado["cliques"], etapa="exportar_dados"):
-        raise Falha("tela", "item Exportar dados nao apareceu")
-    page.wait_for_timeout(1500)
+    _abrir_dialogo_exportar(page, resultado["cliques"])
     if not _clicar_texto(page, re.escape(modo), espera_s=10, cliques=resultado["cliques"], etapa="tipo_dados"):
         if modo != MODOS[0]:
             raise Falha("tela", f"opcao {modo} nao apareceu")           # a padrao ja vem marcada; as demais precisam existir
@@ -196,13 +248,14 @@ def exportar(cred, destino, saida, args_navegador=None, tempo_ms=45000, espera_d
                     resultado["tentativas"].append({"n": n, "modo": modo, "ok": True})
                     break
                 except Falha as f:
-                    resultado["tentativas"].append({"n": n, "modo": modo, "ok": False, "categoria": f.categoria})
+                    resultado["tentativas"].append({"n": n, "modo": modo, "ok": False, "categoria": f.categoria,
+                                                    "motivo": ocultar(f.motivo, segredos)})
                     resultado.update(categoria=f.categoria, motivo=ocultar(f.motivo, segredos))
-                    if f.categoria in ("prefiltro_diferente", "leitura", "login", "formato") or resultado["captcha"]:
+                    if f.categoria in ("prefiltro_diferente", "leitura", "login", "formato", "capacidade_indisponivel") or resultado["captcha"]:
                         break                                    # repetir nao ajuda: recorte/pagina/credencial diferente
                 except Exception as e:
                     msg = ocultar(f"{type(e).__name__}: {str(e)[:200]}", segredos)
-                    resultado["tentativas"].append({"n": n, "modo": modo, "ok": False, "categoria": "inesperado"})
+                    resultado["tentativas"].append({"n": n, "modo": modo, "ok": False, "categoria": "inesperado", "motivo": msg})
                     resultado.update(categoria="inesperado", motivo=msg)
                 finally:
                     if not resultado["ok"]:

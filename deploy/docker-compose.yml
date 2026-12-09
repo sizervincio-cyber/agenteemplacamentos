@@ -74,8 +74,9 @@ services:
       BI_CREDENCIAIS: /segredos/bi.env
       BUSCADOR_SAIDA: /diagnostico
       BUSCADOR_DESTINO: /entrada
-      BUSCADOR_HORARIO: "06:30"
+      BUSCADOR_HORARIO: "08:30"      # Brasilia; 2a rodada automatica 1 h depois se a 1a falhar
       BUSCADOR_AO_INICIAR: "1"
+      BUSCADOR_FORCAR: "2026-12-09-1"  # rodada manual: roda 1x por codigo (trocar o codigo para forcar de novo)
     volumes:
       - /opt/agenteemplacamentos/segredos:/segredos:ro
       - /opt/agenteemplacamentos/diagnostico:/diagnostico

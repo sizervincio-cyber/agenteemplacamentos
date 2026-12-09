@@ -85,3 +85,17 @@ def test_laco_so_chama_a_exportacao_na_hora_e_dorme_entre_ciclos(tmp_path):
     laco(tmp_path / "agenda.json", "06:30", False, lambda: rodadas.append(1) or {"ok": True},
          intervalo_s=60, ciclos=3, relogio=lambda: next(horas), dormir=sonos.append)
     assert rodadas == [1] and sonos == [60, 60, 60]
+
+
+def test_rodada_forcada_roda_uma_vez_por_codigo_mesmo_acima_do_limite(tmp_path):
+    from buscador.agenda import ciclo
+    p = tmp_path / "agenda.json"
+    e = registrar({}, t(6, 31), {"ok": False, "categoria": "x"})
+    e = registrar(e, t(7, 40), {"ok": False, "categoria": "x"})
+    salvar_estado(p, e)
+    n = []
+    assert ciclo(p, t(7, 45), "06:30", False, lambda: n.append(1) or {"ok": False}) is None   # limite do dia
+    assert ciclo(p, t(7, 45), "06:30", False, lambda: n.append(1) or {"ok": False}, forcar="a1") is not None
+    assert ciclo(p, t(8, 0), "06:30", True, lambda: n.append(1) or {"ok": False}, forcar="a1") is None  # reinicio: nao repete
+    assert carregar_estado(p)["forcado"] == "a1" and n == [1]
+    assert ciclo(p, t(23, 0, dia=10), "06:30", False, lambda: {"ok": True}, forcar="a1")["ok"] is True  # dia normal segue

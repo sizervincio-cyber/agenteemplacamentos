@@ -182,8 +182,7 @@ def _texto_visivel(page, padrao):
     regex = re.compile(padrao, re.I)
     for fr in page.frames:
         try:
-            alvo = fr.get_by_text(regex).first
-            if alvo.count() and alvo.is_visible():
+            if any(a.is_visible() for a in fr.get_by_text(regex).all()[:20]):
                 return True
         except Exception:
             continue
