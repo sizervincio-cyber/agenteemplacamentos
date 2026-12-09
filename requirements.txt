@@ -5,3 +5,4 @@ openpyxl>=3.1
 # somente para testes
 pytest>=8
 httpx>=0.27
+pyyaml>=6

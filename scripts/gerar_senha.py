@@ -3,7 +3,9 @@
 
 A senha e pedida no terminal (nao aparece na tela nem no historico do shell).
 Uso: export PORTAL_SENHA_HASH="$(python scripts/gerar_senha.py)"
+     Docker/Compose (sem cifrao no valor): python scripts/gerar_senha.py --base64  -> PORTAL_SENHA_HASH_B64
 """
+import base64
 import getpass
 import sys
 from pathlib import Path
@@ -22,7 +24,8 @@ def main():
     if getpass.getpass("Repita a senha: ", stream=sys.stderr) != s1:
         print("As senhas nao conferem.", file=sys.stderr)
         return 1
-    print(gerar_hash_senha(s1))
+    h = gerar_hash_senha(s1)
+    print(base64.b64encode(h.encode()).decode() if "--base64" in sys.argv[1:] else h)
     return 0
 
 

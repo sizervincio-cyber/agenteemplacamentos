@@ -5,6 +5,7 @@ Regras que valem para todas as rotas:
 - Valor de dado pessoal nunca vai para log; placa e chassi saem mascarados.
 - POST exige o cabecalho X-Portal (e Origin igual ao Host, quando presente): defesa contra CSRF.
 """
+import base64
 import csv
 import datetime as dt
 import io
@@ -48,8 +49,15 @@ class Config:
 def config_do_ambiente(env=None):
     env = os.environ if env is None else env
     senha_hash = env.get("PORTAL_SENHA_HASH", "")
+    if not senha_hash and env.get("PORTAL_SENHA_HASH_B64"):
+        # Docker Compose interpreta '$' em .env; em base64 o hash viaja sem cifrao.
+        try:
+            senha_hash = base64.b64decode(env["PORTAL_SENHA_HASH_B64"], validate=True).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            raise RuntimeError("PORTAL_SENHA_HASH_B64 nao e base64 valido de um hash. "
+                               "Gere com: python scripts/gerar_senha.py --base64") from None
     if not senha_hash:
-        raise RuntimeError("Defina PORTAL_SENHA_HASH (gere com: python scripts/gerar_senha.py). "
+        raise RuntimeError("Defina PORTAL_SENHA_HASH ou PORTAL_SENHA_HASH_B64 (gere com: python scripts/gerar_senha.py). "
                            "O portal nao sobe sem login.")
     if len(senha_hash.split("$")) != 4 or not senha_hash.startswith("pbkdf2$"):
         raise RuntimeError("PORTAL_SENHA_HASH nao e um hash valido. Gere com: python scripts/gerar_senha.py")

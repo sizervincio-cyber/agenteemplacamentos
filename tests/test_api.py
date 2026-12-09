@@ -292,3 +292,26 @@ def test_log_de_acesso_do_uvicorn_nao_grava_a_busca(base_sintetica, tmp_path):
         log.removeHandler(h)
     assert capturado and "SINT0000" not in capturado[0]
     assert "/api/novos" in capturado[0]
+
+
+# ---------------------------------------- hash em base64 (compose interpreta '$')
+
+def test_hash_pode_vir_em_base64_sem_cifrao(monkeypatch, tmp_path):
+    import base64
+    h = gerar_hash_senha("x" * 12, 1000)
+    b64 = base64.b64encode(h.encode()).decode()
+    assert "$" not in b64
+    monkeypatch.setenv("PORTAL_DADOS", str(tmp_path))
+    monkeypatch.delenv("PORTAL_SENHA_HASH", raising=False)
+    monkeypatch.setenv("PORTAL_SENHA_HASH_B64", b64)
+    monkeypatch.setenv("PORTAL_SEGREDO", "x" * 40)
+    assert config_do_ambiente().senha_hash == h
+
+
+def test_hash_base64_invalido_nao_sobe(monkeypatch, tmp_path):
+    monkeypatch.setenv("PORTAL_DADOS", str(tmp_path))
+    monkeypatch.delenv("PORTAL_SENHA_HASH", raising=False)
+    monkeypatch.setenv("PORTAL_SENHA_HASH_B64", "###nao-e-base64###")
+    monkeypatch.setenv("PORTAL_SEGREDO", "x" * 40)
+    with pytest.raises(RuntimeError, match="hash"):
+        config_do_ambiente()

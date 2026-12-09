@@ -1,0 +1,42 @@
+# Projeto ISOLADO "agenteemplacamentos". Nao compartilha rede, volume, porta, nome nem segredo
+# com alfredo, quantica-fleet, radardispensa ou torre.
+# Escuta SOMENTE em 127.0.0.1 (as portas 80 e 443 do servidor pertencem a outros projetos).
+# Acesso: tunel SSH  ->  ssh -N -L 8765:127.0.0.1:18765 root@SERVIDOR  ->  http://127.0.0.1:8765
+name: agenteemplacamentos
+
+services:
+  portal:
+    image: ghcr.io/sizervincio-cyber/agenteemplacamentos:latest
+    container_name: agenteemplacamentos-portal
+    restart: unless-stopped
+    environment:
+      PORTAL_DADOS: /dados
+      PORTAL_LOG_DIR: /logs
+      PORTAL_SENHA_HASH_B64: ${PORTAL_SENHA_HASH_B64:?defina PORTAL_SENHA_HASH_B64}
+      PORTAL_SEGREDO: ${PORTAL_SEGREDO:?defina PORTAL_SEGREDO}
+      PORTAL_COOKIE_SEGURO: "0"   # acesso por tunel em http://127.0.0.1; com HTTPS publico, trocar para "1"
+    volumes:
+      - /opt/agenteemplacamentos/dados:/dados:ro
+      - agenteemplacamentos_logs:/logs
+    ports:
+      - "127.0.0.1:18765:8765"
+    networks:
+      - agenteemplacamentos_net
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 128
+
+networks:
+  agenteemplacamentos_net:
+    name: agenteemplacamentos_net
+
+volumes:
+  agenteemplacamentos_logs:
+    name: agenteemplacamentos_logs
