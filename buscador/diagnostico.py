@@ -163,12 +163,16 @@ def _clicar_icone_caminhao(page, cliques):
 
 
 _JS_MARCAR_MENU = """() => {
-  const c = [...document.querySelectorAll('visual-container, visual-container-modern, .visual-container')]
-    .filter(e => e.querySelector('.visual-image') && (e.getAttribute('aria-label') || '').startsWith('Indicador'));
-  const v = c.map(e => ({e, r: e.getBoundingClientRect()})).filter(o => o.r.width > 10 && o.r.top < 120)
-    .sort((a, b) => b.r.left - a.r.left)[0];
-  if (!v) return false;
-  v.e.setAttribute('data-alvo-robo', 'menu');
+  // mesma leitura do mapa: aria do container ou do 1o descendente com aria; tipo = 1o descendente visual-*
+  const itens = [...document.querySelectorAll('visual-container, visual-container-modern, .visual-container, .visualContainer')].map(e => {
+    const dentro = e.querySelector('[class*="visual-"]');
+    const aria = (e.getAttribute('aria-label') || (e.querySelector('[aria-label]') || {getAttribute: () => ''}).getAttribute('aria-label') || '').trim();
+    const alvo = e.querySelector('.visual-image') || dentro || e;
+    return {alvo, tipo: dentro && typeof dentro.className === 'string' ? dentro.className : '', aria, r: e.getBoundingClientRect()};
+  }).filter(o => /visual-image/.test(o.tipo) && o.aria.startsWith('Indicador') && o.r.width > 10 && o.r.top < 120)
+    .sort((a, b) => b.r.left - a.r.left);
+  if (!itens.length) return false;
+  itens[0].alvo.setAttribute('data-alvo-robo', 'menu');
   return true;
 }"""
 

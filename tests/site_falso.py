@@ -39,8 +39,10 @@ headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchP
 # Variante "menu so no relatorio": sem menu lateral externo; o item EXPORTAR EXCEL so aparece depois de clicar no icone
 # (visual-image "Indicador") no canto superior direito do relatorio, como no Power BI real.
 DASH_PBI = """<!doctype html><html><head><title>Dashboard</title></head><body><h1>Painel Truck</h1>
-<div class="visual-container" aria-label="Indicador " style="position:absolute;left:1000px;top:24px;width:39px;height:39px">
-<div class="visual-image" style="width:39px;height:39px;cursor:pointer" id="h"></div></div>
+<div class="visual-container" style="position:absolute;left:1100px;top:24px;width:58px;height:39px">
+<div class="visual-actionButton" aria-label="Indicador " style="width:58px;height:39px">Limpar Filtros</div></div>
+<div class="visual-container" style="position:absolute;left:1000px;top:24px;width:39px;height:39px">
+<div class="visual-image" aria-label="Indicador " style="width:39px;height:39px;cursor:pointer" id="h"></div></div>
 <div id="pag" style="position:absolute;left:900px;top:80px"></div>
 <script>document.getElementById('h').onclick=()=>{document.getElementById('pag').innerHTML=
 '<div style="cursor:pointer" id="e">EXPORTAR EXCEL</div>';document.getElementById('e').onclick=()=>{location.href='/dashboard-truck/exportar?token=SEGREDO'}}</script></body></html>"""
