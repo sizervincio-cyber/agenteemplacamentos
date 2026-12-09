@@ -1,0 +1,47 @@
+# LGPD: este repositorio NUNCA contem dados reais (placa e chassi de pessoas fisicas).
+# Estas regras entram no primeiro commit de proposito.
+
+# Dados da skill atualizar-emplacamentos e derivados
+dados/
+exports/
+backups/
+novos/
+rejeitadas/
+estado_anterior/
+log_execucoes.jsonl
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.xlsx
+*.xls
+*.csv
+!tests/fixtures/*.csv
+
+# Segredos e configuracao local
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Logs do portal (auditoria local)
+logs/
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+.coverage
+htmlcov/
+
+# Editor / SO
+.DS_Store
+.idea/
+.vscode/
