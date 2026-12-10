@@ -112,6 +112,35 @@ async def test_token_falso_e_recusado(app):
         assert (await _rpc(c, "token-inventado", "tools/list")).status_code == 401
 
 
+async def test_tela_de_autorizacao_permite_o_navegador_seguir_para_o_callback(app):
+    # CSP form-action vale tambem para o redirecionamento apos o POST: sem a origem do callback o navegador
+    # bloqueia a volta ao ChatGPT e o usuario ve "pedido expirado" no reenvio
+    async with _cliente(app) as c:
+        pedido, _ = await _pedir_autorizacao(c, await _registrar(c))
+        csp = (await c.get("/entrar", params={"pedido": pedido})).headers["content-security-policy"]
+        acao = next(d for d in csp.split(";") if d.strip().startswith("form-action")).split()
+        assert "'self'" in acao and "https://cliente.exemplo" in acao
+
+
+async def test_reenvio_do_formulario_logo_apos_aprovar_volta_ao_mesmo_callback(app):
+    async with _cliente(app) as c:
+        pedido, _ = await _pedir_autorizacao(c, await _registrar(c))
+        r1 = await c.post("/entrar", data={"pedido": pedido, "senha": SENHA})
+        r2 = await c.post("/entrar", data={"pedido": pedido, "senha": SENHA})
+        assert r1.status_code == r2.status_code == 302
+        assert r2.headers["location"] == r1.headers["location"] and r1.headers["location"].startswith(REDIRECT)
+        # sem a senha certa o reenvio nao entrega o codigo
+        r3 = await c.post("/entrar", data={"pedido": pedido, "senha": "errada"})
+        assert r3.status_code in (400, 401) and "location" not in r3.headers
+
+
+async def test_botao_de_autorizar_nao_envia_duas_vezes(app):
+    async with _cliente(app) as c:
+        pedido, _ = await _pedir_autorizacao(c, await _registrar(c))
+        pagina = (await c.get("/entrar", params={"pedido": pedido})).text
+        assert "this.disabled" in pagina or "disabled=true" in pagina.replace(" ", "")
+
+
 async def test_senha_errada_nao_libera_e_bloqueia_por_visitante(app):
     async with _cliente(app) as c:
         r, _ = await _token(c, senha="errada")

@@ -21,6 +21,7 @@ VIDA_CODIGO = 300
 VIDA_ACESSO = 3600
 VIDA_RENOVACAO = 30 * 24 * 3600
 VIDA_PEDIDO = 600
+VIDA_REENVIO = 120   # reenvio do formulario (toque duplo, voltar) devolve o mesmo callback por 2 min
 
 # Callbacks aceitos no registro dinamico (licao do MCP do Torre Tecar: sem lista, qualquer site registra um cliente
 # e manda o dono a tela de senha). Item terminado em "/" aceita caminhos abaixo; ":*" aceita qualquer porta
@@ -141,10 +142,27 @@ class Provedor:
 
     def pedido(self, pedido_id):
         """(cliente_id, AuthorizationParams) de um pedido vivo, ou None."""
-        r = self.db.pegar("SELECT cliente, dados, expira FROM pedidos WHERE id = ?", (pedido_id or "",))
+        if not pedido_id or ":" in pedido_id:      # ids sao token_urlsafe; "ok:" e reservado aos aprovados
+            return None
+        r = self.db.pegar("SELECT cliente, dados, expira FROM pedidos WHERE id = ?", (pedido_id,))
         if not r or r[2] < time.time():
             return None
         return r[0], AuthorizationParams.model_validate_json(r[1])
+
+    def aprovado(self, pedido_id):
+        """URL de volta de um pedido aprovado ha menos de VIDA_REENVIO segundos, ou None."""
+        if not pedido_id or ":" in pedido_id:
+            return None
+        r = self.db.pegar("SELECT dados, expira FROM pedidos WHERE id = ?", ("ok:" + pedido_id,))
+        return r[0] if r and r[1] >= time.time() else None
+
+    def origem_do_callback(self, pedido_id):
+        """Origem (esquema://host[:porta]) do callback do pedido, para a CSP form-action da tela."""
+        achado = self.pedido(pedido_id)
+        if not achado:
+            return None
+        partes = urlsplit(str(achado[1].redirect_uri))
+        return f"{partes.scheme}://{partes.netloc}" if partes.scheme in ("http", "https") and partes.netloc else None
 
     def aprovar(self, pedido_id):
         """Senha conferida: troca o pedido (uso unico) por um codigo e devolve a URL de volta ao cliente."""
@@ -160,7 +178,9 @@ class Provedor:
                                redirect_uri_provided_explicitly=params.redirect_uri_provided_explicitly,
                                resource=params.resource or self.recurso, subject="dono")
         self.db.por("credenciais", _h(codigo), "codigo", ac.model_dump_json(), ac.expires_at)
-        return construct_redirect_uri(str(params.redirect_uri), code=codigo, state=params.state)
+        destino = construct_redirect_uri(str(params.redirect_uri), code=codigo, state=params.state)
+        self.db.por("pedidos", "ok:" + pedido_id, cliente_id, destino, time.time() + VIDA_REENVIO)
+        return destino
 
     async def load_authorization_code(self, client, authorization_code):
         r = self.db.pegar("SELECT dados, expira FROM credenciais WHERE hash = ? AND tipo = 'codigo'",

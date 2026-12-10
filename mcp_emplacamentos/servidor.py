@@ -4,8 +4,10 @@ Reaproveita a camada de consultas do portal (portal.dados.Base): mesmos filtros 
 parametrizado, mesma mascara. Nao existe ferramenta de escrita, de SQL livre nem de "revelar".
 Toda resposta leva o contrato de origem: fonte, escopo da base, data da fonte e avisos.
 """
+import base64
 import datetime as dt
 import functools
+import hashlib
 import html
 import inspect
 import ipaddress
@@ -117,13 +119,26 @@ box-sizing:border-box;font-size:1rem}}button{{margin-top:1rem;width:100%;padding
 background:#2563eb;color:#fff;font-size:1rem;cursor:pointer}}.erro{{color:#fca5a5}}</style></head><body><main>
 <h1>Agente de Emplacamentos</h1><p><strong>{cliente}</strong> quer ler a base de emplacamentos
 (somente leitura: totais, participacoes e linhas mascaradas).</p>{erro}
-<form method="post" action="/entrar"><input type="hidden" name="pedido" value="{pedido}">
+<form method="post" action="/entrar" onsubmit="{envio}"><input type="hidden" name="pedido" value="{pedido}">
 <label for="senha">Senha do portal</label><input id="senha" name="senha" type="password" autocomplete="current-password"
 required autofocus><button type="submit">Autorizar</button></form></main></body></html>"""
 
+# trava o botao no 1o envio (toque duplo); a CSP libera so este trecho exato pelo hash
+ENVIO_UNICO = "this.querySelector('button').disabled=true"
+HASH_ENVIO = "'sha256-" + base64.b64encode(hashlib.sha256(ENVIO_UNICO.encode()).digest()).decode() + "'"
 CABECALHOS_PAGINA = {"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
                      "frame-ancestors 'none'", "X-Frame-Options": "DENY", "Cache-Control": "no-store",
                      "Referrer-Policy": "no-referrer"}
+
+
+def cabecalhos_da_tela(origem_callback=None):
+    """CSP da tela de senha. form-action vale tambem para o 302 apos o POST: sem a origem do callback
+    (ex.: https://chatgpt.com) o navegador bloqueia a volta ao aplicativo."""
+    acao = "'self'" + (f" {origem_callback}" if origem_callback else "")
+    return {**CABECALHOS_PAGINA,
+            "Content-Security-Policy": f"default-src 'none'; style-src 'unsafe-inline'; "
+                                       f"script-src 'unsafe-hashes' {HASH_ENVIO}; form-action {acao}; "
+                                       "frame-ancestors 'none'"}
 
 
 def criar_servidor(cfg: Config):
@@ -299,12 +314,19 @@ def criar_servidor(cfg: Config):
                                     status_code=400, headers=CABECALHOS_PAGINA)
             cliente = await provedor.get_client(achado[0])
             nome = html.escape((cliente.client_name if cliente else None) or "Um aplicativo")
-            return HTMLResponse(PAGINA_ENTRAR.format(cliente=nome, pedido=html.escape(pedido), erro=""),
-                                headers=CABECALHOS_PAGINA)
+            return HTMLResponse(PAGINA_ENTRAR.format(cliente=nome, pedido=html.escape(pedido), erro="",
+                                                     envio=ENVIO_UNICO),
+                                headers=cabecalhos_da_tela(provedor.origem_do_callback(pedido)))
         form = await request.form()
         pedido, senha, ip = str(form.get("pedido", "")), str(form.get("senha", "")), _ip(request)
         achado = provedor.pedido(pedido)
         if not achado:
+            destino = provedor.aprovado(pedido)       # reenvio logo depois de aprovar: mesmo callback
+            if destino and not lim_senha.bloqueado(ip) and verificar_senha(senha, cfg.senha_hash):
+                _log("autorizacao", resultado="reenvio", ip=ip)
+                return RedirectResponse(destino, status_code=302, headers={"Cache-Control": "no-store"})
+            if destino:
+                lim_senha.registrar(ip)
             return HTMLResponse("Pedido de autorizacao expirado. Volte ao aplicativo e conecte de novo.",
                                 status_code=400, headers=CABECALHOS_PAGINA)
         if lim_senha.bloqueado(ip):
@@ -316,8 +338,8 @@ def criar_servidor(cfg: Config):
             cliente = await provedor.get_client(achado[0])
             nome = html.escape((cliente.client_name if cliente else None) or "Um aplicativo")
             return HTMLResponse(PAGINA_ENTRAR.format(cliente=nome, pedido=html.escape(pedido),
-                                                     erro='<p class="erro">Senha incorreta.</p>'),
-                                status_code=401, headers=CABECALHOS_PAGINA)
+                                                     erro='<p class="erro">Senha incorreta.</p>', envio=ENVIO_UNICO),
+                                status_code=401, headers=cabecalhos_da_tela(provedor.origem_do_callback(pedido)))
         lim_senha.limpar(ip)
         destino = provedor.aprovar(pedido)
         _log("autorizacao", resultado="ok", ip=ip, cliente=achado[0])
