@@ -331,20 +331,31 @@ def criar_servidor(cfg: Config):
 
 
 class SoPost:
-    """Em modo sem estado o MCP so precisa de POST /mcp: GET (SSE), DELETE e o resto nem chegam ao SDK."""
+    """Em modo sem estado o MCP so precisa de POST /mcp.
+    - Sem token, qualquer metodo segue para o SDK, que responde 401 com o caminho da descoberta OAuth
+      (o ChatGPT detecta o OAuth assim; um 405 aqui quebra o cadastro do conector).
+    - Com token, GET (SSE), DELETE e o resto param aqui com 405.
+    - /.well-known/oauth-protected-resource na raiz e apelido do documento do /mcp (clientes procuram nos dois)."""
+
+    RAIZ_PRM = "/.well-known/oauth-protected-resource"
 
     def __init__(self, app, caminho="/mcp"):
         self.app, self.caminho = app, caminho
         self.router = getattr(app, "router", None)   # testes rodam o lifespan por aqui
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and scope.get("path", "").rstrip("/") == self.caminho and scope["method"] != "POST":
-            corpo = b'{"erro":"metodo nao permitido"}'
-            await send({"type": "http.response.start", "status": 405,
-                        "headers": [(b"content-type", b"application/json"), (b"allow", b"POST"),
-                                    (b"content-length", str(len(corpo)).encode())]})
-            await send({"type": "http.response.body", "body": corpo})
-            return
+        if scope["type"] == "http":
+            caminho = scope.get("path", "").rstrip("/")
+            if caminho == self.RAIZ_PRM:
+                scope = {**scope, "path": self.RAIZ_PRM + self.caminho, "raw_path": (self.RAIZ_PRM + self.caminho).encode()}
+            elif caminho == self.caminho and scope["method"] != "POST" and \
+                    any(k == b"authorization" for k, _ in scope.get("headers") or []):
+                corpo = b'{"erro":"metodo nao permitido"}'
+                await send({"type": "http.response.start", "status": 405,
+                            "headers": [(b"content-type", b"application/json"), (b"allow", b"POST"),
+                                        (b"content-length", str(len(corpo)).encode())]})
+                await send({"type": "http.response.body", "body": corpo})
+                return
         await self.app(scope, receive, send)
 
 

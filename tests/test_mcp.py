@@ -238,6 +238,23 @@ async def test_argumento_gigante_vira_erro_legivel(app):
         assert res["isError"] and "200 caracteres" in res["content"][0]["text"]
 
 
+async def test_get_sem_token_aponta_a_descoberta_oauth(app):
+    # o ChatGPT detecta o OAuth batendo no /mcp sem token: tem de vir 401 com o caminho da descoberta, nunca 405
+    async with _cliente(app) as c:
+        for metodo in ("GET", "HEAD", "POST"):
+            r = await c.request(metodo, "/mcp", headers=MCP_H)
+            assert r.status_code == 401, metodo
+            assert "resource_metadata=" in r.headers.get("www-authenticate", ""), metodo
+
+
+async def test_descoberta_tambem_na_raiz_do_well_known(app):
+    async with _cliente(app) as c:
+        raiz = await c.get("/.well-known/oauth-protected-resource")
+        caminho = await c.get("/.well-known/oauth-protected-resource/mcp")
+        assert raiz.status_code == 200 and raiz.json() == caminho.json()
+        assert raiz.json()["resource"] == URL + "/mcp"
+
+
 async def test_so_post_chega_ao_mcp(app):
     async with _cliente(app) as c:
         tok, _ = await _token(c)
