@@ -9,6 +9,7 @@ import base64
 import csv
 import datetime as dt
 import io
+import ipaddress
 import json
 import logging
 import os
@@ -135,7 +136,20 @@ class LoginIn(BaseModel):
 
 
 def _ip(request):
-    return request.client.host if request.client else "?"
+    """IP do visitante, usado nos limites e na auditoria.
+
+    Atras do tunel (Tailscale Funnel na rede privada do projeto) a conexao chega de um IP privado e o
+    tunel ACRESCENTA o IP real ao fim do X-Forwarded-For. So nesse caso o cabecalho vale, e so o ultimo
+    item: o resto pode ter sido inventado pelo visitante. Conexao de IP publico nunca escolhe o proprio IP."""
+    par = request.client.host if request.client else "?"
+    xff = request.headers.get("x-forwarded-for")
+    if xff:
+        try:
+            if ipaddress.ip_address(par).is_private:
+                return str(ipaddress.ip_address(xff.split(",")[-1].strip()))
+        except ValueError:
+            pass
+    return par
 
 
 def _filtros(request, permitidos, ignorar=()):

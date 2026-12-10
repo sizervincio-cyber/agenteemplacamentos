@@ -1,7 +1,8 @@
 # Projeto ISOLADO "agenteemplacamentos". Nao compartilha rede, volume, porta, nome nem segredo
 # com alfredo, quantica-fleet, radardispensa ou torre.
 # Escuta SOMENTE em 127.0.0.1 (as portas 80 e 443 do servidor pertencem a outros projetos).
-# Acesso: tunel SSH  ->  ssh -N -L 8765:127.0.0.1:18765 root@SERVIDOR  ->  http://127.0.0.1:8765
+# Acesso: https://emplacamentos.<tailnet>.ts.net (servico tailscale, sem porta aberta)
+# ou tunel SSH  ->  ssh -N -L 8765:127.0.0.1:18765 root@SERVIDOR  ->  http://127.0.0.1:8765
 name: agenteemplacamentos
 
 services:
@@ -108,7 +109,7 @@ services:
       PORTAL_SENHA_HASH_B64: ${PORTAL_SENHA_HASH_B64:?defina PORTAL_SENHA_HASH_B64}
       PORTAL_SEGREDO: ${PORTAL_SEGREDO:?defina PORTAL_SEGREDO}
       PORTAL_DIAGNOSTICO: /diagnostico   # tela "Robo do BI": status + fotos desfocadas (somente leitura)
-      PORTAL_COOKIE_SEGURO: "0"   # acesso por tunel em http://127.0.0.1; com HTTPS publico, trocar para "1"
+      PORTAL_COOKIE_SEGURO: "1"   # HTTPS pelo Tailscale Funnel; o tunel SSH em http://127.0.0.1 segue valendo (localhost e contexto seguro)
     volumes:
       - /opt/agenteemplacamentos/dados:/dados:ro
       - /opt/agenteemplacamentos/diagnostico:/diagnostico:ro
@@ -131,6 +132,48 @@ services:
     cpus: 0.5
     pids_limit: 128
 
+  # Endereco HTTPS publico e fixo (https://emplacamentos.<tailnet>.ts.net) SEM abrir porta na VPS:
+  # o Tailscale sai da VPS para fora (Funnel) e entrega o trafego so ao portal. Nao toca em 80/443.
+  # Chave de entrada em /opt/agenteemplacamentos/segredos/tailscale.env (root, 600; so a 1a entrada: TS_AUTH_ONCE).
+  tailscale:
+    image: tailscale/tailscale:stable
+    container_name: agenteemplacamentos-tailscale
+    hostname: emplacamentos
+    restart: unless-stopped
+    env_file:
+      - /opt/agenteemplacamentos/segredos/tailscale.env
+    environment:
+      TS_HOSTNAME: emplacamentos
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"          # sem /dev/net/tun e sem NET_ADMIN
+      TS_AUTH_ONCE: "true"          # depois da 1a entrada, a chave nao e mais usada
+      TS_SERVE_CONFIG: /config/serve.json
+    configs:
+      - source: agenteemplacamentos_ts_serve
+        target: /config/serve.json
+    volumes:
+      - agenteemplacamentos_tailscale:/var/lib/tailscale
+    depends_on:
+      portal:
+        condition: service_healthy
+    networks:
+      - agenteemplacamentos_net
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    cpus: 0.25
+    pids_limit: 64
+
+configs:
+  agenteemplacamentos_ts_serve:
+    # $$ = cifrao literal; o Tailscale troca ${TS_CERT_DOMAIN} pelo nome .ts.net da maquina
+    content: |
+      {"TCP": {"443": {"HTTPS": true}},
+       "Web": {"$${TS_CERT_DOMAIN}:443": {"Handlers": {"/": {"Proxy": "http://agenteemplacamentos-portal:8765"}}}},
+       "AllowFunnel": {"$${TS_CERT_DOMAIN}:443": true}}
+
 networks:
   agenteemplacamentos_net:
     name: agenteemplacamentos_net
@@ -140,3 +183,5 @@ networks:
 volumes:
   agenteemplacamentos_auditoria:
     name: agenteemplacamentos_auditoria
+  agenteemplacamentos_tailscale:
+    name: agenteemplacamentos_tailscale

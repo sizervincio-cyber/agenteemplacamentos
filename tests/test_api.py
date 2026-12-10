@@ -405,3 +405,35 @@ def test_exportar_csv_completo_nao_e_marcado_como_parcial(base_sintetica, tmp_pa
         r = c.get("/api/exportar.csv", params={"carga": "todas"})
         assert r.headers["x-truncado"] == "0" and r.headers["x-exportadas"] == "65"
         assert "PARCIAL" not in r.headers["content-disposition"]
+
+
+# ------------------------------------------- atras do tunel (Tailscale Funnel na rede do projeto)
+
+def _login_errado(c, xff):
+    return c.post("/api/login", json={"senha": "x"}, headers={**H, "X-Forwarded-For": xff}).status_code
+
+
+def test_atras_do_tunel_o_bloqueio_e_por_visitante_e_nao_para_todos(base_sintetica, tmp_path):
+    # o tunel chega por um IP privado da rede do projeto e informa o visitante real no X-Forwarded-For
+    with TestClient(criar_app(_cfg(base_sintetica, tmp_path)), client=("172.18.0.9", 50000)) as c:
+        for _ in range(5):
+            assert _login_errado(c, "203.0.113.7") == 401
+        assert _login_errado(c, "203.0.113.7") == 429          # o atacante fica bloqueado
+        r = c.post("/api/login", json={"senha": SENHA}, headers={**H, "X-Forwarded-For": "198.51.100.20"})
+        assert r.status_code == 200                              # quem chega de outro IP continua entrando
+
+
+def test_x_forwarded_for_falso_nao_engana_o_bloqueio(base_sintetica, tmp_path):
+    # o visitante pode mandar um X-Forwarded-For inventado; o tunel acrescenta o IP real no FIM. Vale o ultimo.
+    with TestClient(criar_app(_cfg(base_sintetica, tmp_path)), client=("172.18.0.9", 50000)) as c:
+        for i in range(5):
+            assert _login_errado(c, f"10.0.0.{i}, 203.0.113.7") == 401
+        assert _login_errado(c, "1.2.3.4, 203.0.113.7") == 429
+
+
+def test_x_forwarded_for_so_vale_quando_vem_da_rede_privada(base_sintetica, tmp_path):
+    # conexao direta de IP publico (sem tunel) nao pode escolher o proprio IP pelo cabecalho
+    with TestClient(criar_app(_cfg(base_sintetica, tmp_path)), client=("93.184.216.34", 50000)) as c:
+        for i in range(5):
+            assert _login_errado(c, f"198.51.100.{i}") == 401
+        assert _login_errado(c, "198.51.100.99") == 429

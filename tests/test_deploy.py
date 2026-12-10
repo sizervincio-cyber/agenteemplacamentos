@@ -211,3 +211,42 @@ def test_imagem_do_buscador_roda_sem_root_e_sem_credencial():
 def test_ci_constroi_e_publica_a_imagem_do_buscador():
     ci = (RAIZ / ".github" / "workflows" / "imagem.yml").read_text(encoding="utf-8")
     assert "Dockerfile.buscador" in ci and "agenteemplacamentos   # mesmo pacote" in ci and ":buscador" in ci
+
+
+# ------------------------------------------------ Tailscale Funnel (HTTPS publico sem abrir porta)
+
+TS = COMPOSE["services"]["tailscale"]
+
+
+def test_tailscale_nao_publica_porta_e_fica_na_rede_do_projeto():
+    assert "ports" not in TS and TS.get("network_mode") != "host"
+    assert TS["networks"] == ["agenteemplacamentos_net"]
+    assert TS["container_name"] == "agenteemplacamentos-tailscale"
+
+
+def test_tailscale_sem_privilegio_e_com_limites():
+    assert TS["environment"]["TS_USERSPACE"] == "true"
+    assert TS["cap_drop"] == ["ALL"] and "cap_add" not in TS and not TS.get("privileged")
+    assert "devices" not in TS
+    assert "no-new-privileges:true" in TS["security_opt"]
+    assert TS["mem_limit"] and TS["cpus"] and TS["pids_limit"]
+
+
+def test_chave_do_tailscale_vem_de_arquivo_do_projeto_e_so_na_primeira_entrada():
+    assert TS["env_file"] == ["/opt/agenteemplacamentos/segredos/tailscale.env"]
+    assert "TS_AUTHKEY" not in TS["environment"]
+    assert TS["environment"]["TS_AUTH_ONCE"] == "true"
+    assert TS["volumes"] == ["agenteemplacamentos_tailscale:/var/lib/tailscale"]
+
+
+def test_funnel_entrega_so_o_portal_em_https():
+    cfg = COMPOSE["configs"][TS["configs"][0]["source"]]["content"].replace("$$", "$")
+    serve = __import__("json").loads(cfg)
+    dominio = "${TS_CERT_DOMAIN}:443"
+    assert serve["TCP"] == {"443": {"HTTPS": True}}
+    assert serve["Web"][dominio]["Handlers"] == {"/": {"Proxy": "http://agenteemplacamentos-portal:8765"}}
+    assert serve["AllowFunnel"] == {dominio: True}
+
+
+def test_portal_com_cookie_seguro_por_estar_atras_de_https():
+    assert SERVICO["environment"]["PORTAL_COOKIE_SEGURO"] == "1"
