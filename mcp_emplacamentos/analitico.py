@@ -180,16 +180,17 @@ class Snapshot:
                                     {"tipo_pessoa": "tipo_pessoa", "cnpj": "cnpj"})
             raiz = a.get("raiz") if pj else None
             c14 = a.get("cnpj14") if pj and a["status"] == "valido" else None
-            # comprador sem CNPJ e sem nome na fonte (o BI real entrega PF assim) fica SEM identidade (NULL):
-            # entra nos totais, mas nunca vira "um cliente" nem conta como comprador distinto
+            # regra do proprietario: pessoa fisica (e comprador sem CNPJ e sem nome) nao e identificavel na fonte,
+            # entao CADA emplacamento conta como 1 comprador distinto (29 emplacamentos = 29 compradores).
+            # Esses ids sao por linha, internos, e nunca entram em ranking de clientes.
             if pj and raiz:
                 cid = "PJ:" + raiz
-            elif not chave_nome(nome):
-                cid = None
-            elif pj:
+            elif pj and chave_nome(nome):
                 cid = "NV:" + chave_nome(nome)
+            elif pj:
+                cid = f"SI:{r['_rid']}"
             else:
-                cid = "PF:" + _hash(chave_nome(nome), r.get(self.origem.get("uf_emplacamento", ""), ""))
+                cid = f"PF:{r['_rid']}"
             eid = ("EST:" + c14) if c14 else cid
             matriz = norm(r.get(self.origem.get("matriz_filial", ""), "")) == "MATRIZ"
             if pj and nome:
@@ -231,6 +232,8 @@ class Snapshot:
             return SEM_ID_ROTULO
         if cid.startswith("PF:"):
             return PF_ROTULO
+        if cid.startswith("SI:"):
+            return SEM_ID_ROTULO
         return self.nome_id.get(cid) or NAO_INFORMADO
 
     def sql(self, consulta, params=()):
@@ -376,10 +379,12 @@ class Motor:
         """[(valores_por_dim, quantidade, compradores)] para as dimensoes canonicas pedidas."""
         exprs = []
         for d in dims:
-            if d == "cliente":
-                exprs.append("cliente_id")
+            if d == "cliente":       # PF/sem identificacao: uma linha so, cada veiculo = 1 comprador
+                exprs.append("CASE WHEN substr(cliente_id, 1, 3) IN ('PF:', 'SI:') THEN substr(cliente_id, 1, 3) "
+                             "ELSE cliente_id END")
             elif d == "estabelecimento":
-                exprs.append("estab_id")
+                exprs.append("CASE WHEN substr(estab_id, 1, 3) IN ('PF:', 'SI:') THEN substr(estab_id, 1, 3) "
+                             "ELSE estab_id END")
             elif d in ("raiz_cnpj", "cnpj", "ano", "mes", "trimestre"):
                 exprs.append(d)
             else:
@@ -522,7 +527,7 @@ class Motor:
         rows = snap.sql(f"SELECT {col}, COUNT(*) FROM fato{universo['where']} GROUP BY {col}", universo["params"])
         linhas, sem_id = [], 0
         for ident, q in rows:
-            if not ident:
+            if not ident or ident.startswith(("PF:", "SI:")):
                 sem_id += q
                 continue
             pf = ident.startswith("PF:")
@@ -568,8 +573,9 @@ class Motor:
         nv = snap.sql(f"SELECT COUNT(*) FROM fato{self._e(universo['where'], 'pj = 1 AND raiz_cnpj = ' + chr(39) * 2)}",
                       universo["params"])[0][0]
         if sem_id:
-            avisos.append(f"{sem_id} emplacamento(s) sem identificacao do comprador na fonte (sem nome e sem CNPJ, "
-                          "em geral pessoa fisica): entram nos totais, mas ficam fora do ranking")
+            avisos.append(f"{sem_id} emplacamento(s) de pessoa fisica ou sem identificacao do comprador: pela regra "
+                          "da base, cada um conta como 1 comprador de 1 unidade; entram nos totais e ficam fora do "
+                          "ranking de clientes")
         if nv:
             avisos.append(f"{nv} registro(s) de PJ sem CNPJ valido na fonte: agrupados pelo nome (cnpj_validado=false)")
         return {"resultado": saida, "total_de_compradores": len(linhas),
@@ -724,7 +730,7 @@ class Motor:
                         f"GROUP BY cliente_id, data ORDER BY cliente_id, data", universo["params"])
         por = defaultdict(list)
         for cid, data, q in rows:
-            if cid and data:
+            if cid and data and not cid.startswith(("PF:", "SI:")):
                 por[cid].append((dt.date.fromisoformat(data), q))
         ref = dt.date.fromisoformat(snap.data_max) if snap.data_max else dt.date.today()
         minimo = max(1, int(min_dias_compra or 2))

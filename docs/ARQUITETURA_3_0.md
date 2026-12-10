@@ -62,6 +62,10 @@ Indisponíveis por não existirem na fonte (resposta explica): `grupo_economico_
 - Reconciliação: a soma dos grupos tem de bater com o universo; o contrato diz `aprovada` ou `divergente`.
 - Empate: posição de competição (1, 2, 2, 4); com `incluir_empates`, quem empata com o último entra; desempate de ordem
   alfabético (determinístico).
+- Comprador: pessoa jurídica pela raiz do CNPJ (matriz + filiais). Pessoa física não é identificável na fonte (vem sem
+  nome), então **cada emplacamento de PF conta como 1 comprador distinto** (29 emplacamentos = 29 compradores), assim
+  como registro sem nome e sem CNPJ. Eles entram nos totais e em `compradores_distintos`, ficam fora do ranking de
+  clientes (com aviso) e aparecem numa linha só quando se agrupa por cliente.
 - Município sempre agrupado com a UF (PALMAS-TO ≠ PALMAS-PR). Emplacamento ≠ matriz.
 - Mês corrente incompleto é avisado. Comparação de períodos corta as duas janelas na mesma data.
 - Classificação veicular é a da fonte, nunca reescrita. Divergência de mercado (ex.: modelo classificado como pesado que o

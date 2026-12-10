@@ -81,9 +81,10 @@ def test_pessoa_fisica_entra_na_conta_mas_o_nome_nao_sai(bi):
     m = bi["motor"]
     r = m.ranking_de_clientes(limite=50)
     texto = json.dumps(r, ensure_ascii=False)
-    assert "FULANO" not in texto and PF_ROTULO in texto
-    pf = next(x for x in r["resultado"] if x["tipo_pessoa"] == "PESSOA_FISICA")
-    assert pf["quantidade"] == 2 and "raiz_cnpj" not in pf
+    assert "FULANO" not in texto
+    # regra do proprietario: PF nao e identificavel, cada emplacamento = 1 comprador -> fora do ranking
+    assert all(x["tipo_pessoa"] == "PESSOA_JURIDICA" for x in r["resultado"])
+    assert any("pessoa fisica" in a for a in r["contrato"]["avisos_relevantes"])
     # nome de pessoa fisica nao e filtro (nao vira oraculo)
     assert m.analisar(filtros={"cliente": PF_NOME})["resultado"][0]["quantidade"] == 0
     assert m.resolver_entidade("Fulano Ficticio", "empresa")["status"] == "nao_encontrado"
@@ -306,17 +307,27 @@ def test_pf_sem_nome_nao_vira_um_comprador_no_ranking(bi_pf):
     """Na base real as PF vem sem nome: 132 linhas de PF de GO viravam o '5o maior cliente'."""
     r = bi_pf["motor"].ranking_de_clientes("2026-01-01", "2026-12-31", limite=50)
     assert all(x["quantidade"] < 12 for x in r["resultado"]), r["resultado"][:3]
-    assert any("sem identificacao" in a for a in r["contrato"]["avisos_relevantes"])
+    assert any("1 comprador" in a for a in r["contrato"]["avisos_relevantes"])
 
 
 def test_pf_sem_nome_nao_conta_como_um_comprador_distinto(bi_pf):
     m = bi_pf["motor"]
     todos = m.analisar("2026-01-01", "2026-12-31", metricas=["compradores_distintos"])
     pj = m.analisar("2026-01-01", "2026-12-31", filtros={"tipo_pessoa": "JURIDICA"}, metricas=["compradores_distintos"])
-    # a unica PF identificavel e a que tem nome; as 12 sem nome nao viram 1 comprador ficticio
-    assert todos["resultado"][0]["compradores_distintos"] == pj["resultado"][0]["compradores_distintos"] + 1
+    # regra do proprietario: cada emplacamento de PF conta como 1 comprador (com ou sem nome)
+    pf26 = sum(1 for l in _ano(bi_pf["linhas"], 2026) if l["TIPO PESSOA"] == "FISICA")
+    assert pf26 >= 13
+    assert todos["resultado"][0]["compradores_distintos"] == pj["resultado"][0]["compradores_distintos"] + pf26
 
 
 def test_agrupar_por_cliente_com_pf_sem_nome_nao_quebra(bi_pf):
     r = bi_pf["motor"].analisar("2026-01-01", "2026-12-31", agrupar_por=["cliente"], limite=50)
     assert sum(x["quantidade"] for x in r["resultado"]) == len(_ano(bi_pf["linhas"], 2026))
+
+
+def test_agrupar_por_cliente_junta_pf_numa_linha_com_um_comprador_por_veiculo(bi_pf):
+    pf26 = sum(1 for l in _ano(bi_pf["linhas"], 2026) if l["TIPO PESSOA"] == "FISICA")
+    r = bi_pf["motor"].analisar("2026-01-01", "2026-12-31", agrupar_por=["cliente"], limite=50,
+                                metricas=["quantidade", "compradores_distintos"])
+    pf = [x for x in r["resultado"] if x["cliente"] == PF_ROTULO]
+    assert len(pf) == 1 and pf[0]["quantidade"] == pf26 and pf[0]["compradores_distintos"] == pf26
