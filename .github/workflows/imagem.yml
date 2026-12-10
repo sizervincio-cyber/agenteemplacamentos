@@ -40,6 +40,25 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" -H 'Content-Type: application/json' -d '{"senha":"senha-de-teste-ci"}' http://127.0.0.1:18765/api/login)" = "200"
           docker exec portal sh -c 'test -s /logs/auditoria.jsonl'
           docker logs portal | tail -5
+      - name: Teste de fumaca do MCP (espera sem URL; com URL exige OAuth e so aceita POST)
+        run: |
+          docker run -d --name mcp_espera -p 18001:8000 --read-only --tmpfs /tmp --cap-drop ALL \
+            -e PORTAL_SENHA_HASH_B64=eA== "$IMAGEM:ci" python -m mcp_emplacamentos
+          for i in $(seq 1 20); do curl -fs http://127.0.0.1:18001/saude && break || sleep 1; done
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18001/mcp)" = "503"
+          docker volume create mcp_ci
+          docker run -d --name mcp -p 18000:8000 --read-only --tmpfs /tmp --cap-drop ALL -v mcp_ci:/estado \
+            -e PORTAL_SENHA_HASH_B64="$(python -c "import base64;from portal.seguranca import gerar_hash_senha as g;print(base64.b64encode(g('senha-de-teste-ci',1000).encode()).decode())")" \
+            -e MCP_URL_PUBLICA=https://emplacamentos.exemplo.ts.net:8443 "$IMAGEM:ci" python -m mcp_emplacamentos
+          for i in $(seq 1 20); do curl -fs http://127.0.0.1:18000/saude && break || sleep 1; done
+          test "$(docker inspect -f '{{.Config.User}}' mcp)" != ""
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:18000/mcp)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18000/mcp)" = "405"
+          curl -fs http://127.0.0.1:18000/.well-known/oauth-authorization-server | grep -q registration_endpoint
+          # registro com callback fora da lista e recusado; o do ChatGPT passa (prova que o estado OAuth grava em /estado)
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"redirect_uris":["https://evil.example/cb"],"token_endpoint_auth_method":"none"}' http://127.0.0.1:18000/register)" = "400"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"redirect_uris":["https://chatgpt.com/connector_platform_oauth_redirect"],"token_endpoint_auth_method":"none"}' http://127.0.0.1:18000/register)" = "201"
+          docker logs mcp | tail -5
       - name: Teste de fumaca do coletor (sem rede, nao-root, carga real de um export sintetico)
         run: |
           mkdir -p ci/dados ci/entrada

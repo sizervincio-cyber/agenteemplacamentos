@@ -132,6 +132,48 @@ services:
     cpus: 0.5
     pids_limit: 128
 
+  # MCP SOMENTE LEITURA para ChatGPT, Claude, Muse e outros agentes (OAuth 2.1 + PKCE; autoriza com a senha
+  # do portal). Mesma imagem, sem porta no host: so o Tailscale Funnel chega nele (https://...ts.net:8443/mcp).
+  # Sem MCP_URL_PUBLICA sobe em espera (503), sem expor nada.
+  mcp:
+    image: ghcr.io/sizervincio-cyber/agenteemplacamentos:latest
+    container_name: agenteemplacamentos-mcp
+    restart: unless-stopped
+    command: ["python", "-m", "mcp_emplacamentos"]
+    environment:
+      PORTAL_SENHA_HASH_B64: ${PORTAL_SENHA_HASH_B64:?defina PORTAL_SENHA_HASH_B64}
+      MCP_URL_PUBLICA: ${MCP_URL_PUBLICA:-}
+      MCP_REDIRECTS_EXTRA: ${MCP_REDIRECTS_EXTRA:-}
+      MCP_URL_PORTAL: ${MCP_URL_PORTAL:-}
+      MCP_DADOS: /dados
+      MCP_ESTADO: /estado
+      MCP_DIAGNOSTICO: /diagnostico
+    volumes:
+      - /opt/agenteemplacamentos/dados:/dados:ro
+      - /opt/agenteemplacamentos/diagnostico:/diagnostico:ro
+      - agenteemplacamentos_mcp:/estado
+    depends_on:
+      preparar:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/saude', timeout=4).status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    networks:
+      - agenteemplacamentos_net
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 192m
+    cpus: 0.25
+    pids_limit: 64
+
   # Endereco HTTPS publico e fixo (https://emplacamentos.<tailnet>.ts.net) SEM abrir porta na VPS:
   # o Tailscale sai da VPS para fora (Funnel) e entrega o trafego so ao portal. Nao toca em 80/443.
   # Chave de entrada em /opt/agenteemplacamentos/segredos/tailscale.env (root, 600; so a 1a entrada: TS_AUTH_ONCE).
@@ -170,9 +212,10 @@ configs:
   agenteemplacamentos_ts_serve:
     # $$ = cifrao literal; o Tailscale troca ${TS_CERT_DOMAIN} pelo nome .ts.net da maquina
     content: |
-      {"TCP": {"443": {"HTTPS": true}},
-       "Web": {"$${TS_CERT_DOMAIN}:443": {"Handlers": {"/": {"Proxy": "http://agenteemplacamentos-portal:8765"}}}},
-       "AllowFunnel": {"$${TS_CERT_DOMAIN}:443": true}}
+      {"TCP": {"443": {"HTTPS": true}, "8443": {"HTTPS": true}},
+       "Web": {"$${TS_CERT_DOMAIN}:443": {"Handlers": {"/": {"Proxy": "http://agenteemplacamentos-portal:8765"}}},
+               "$${TS_CERT_DOMAIN}:8443": {"Handlers": {"/": {"Proxy": "http://agenteemplacamentos-mcp:8000"}}}},
+       "AllowFunnel": {"$${TS_CERT_DOMAIN}:443": true, "$${TS_CERT_DOMAIN}:8443": true}}
 
 networks:
   agenteemplacamentos_net:
@@ -185,3 +228,5 @@ volumes:
     name: agenteemplacamentos_auditoria
   agenteemplacamentos_tailscale:
     name: agenteemplacamentos_tailscale
+  agenteemplacamentos_mcp:
+    name: agenteemplacamentos_mcp

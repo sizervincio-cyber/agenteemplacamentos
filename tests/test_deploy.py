@@ -239,14 +239,58 @@ def test_chave_do_tailscale_vem_de_arquivo_do_projeto_e_so_na_primeira_entrada()
     assert TS["volumes"] == ["agenteemplacamentos_tailscale:/var/lib/tailscale"]
 
 
-def test_funnel_entrega_so_o_portal_em_https():
+def test_funnel_entrega_portal_na_443_e_mcp_na_8443_e_nada_mais():
     cfg = COMPOSE["configs"][TS["configs"][0]["source"]]["content"].replace("$$", "$")
     serve = __import__("json").loads(cfg)
-    dominio = "${TS_CERT_DOMAIN}:443"
-    assert serve["TCP"] == {"443": {"HTTPS": True}}
-    assert serve["Web"][dominio]["Handlers"] == {"/": {"Proxy": "http://agenteemplacamentos-portal:8765"}}
-    assert serve["AllowFunnel"] == {dominio: True}
+    p443, p8443 = "${TS_CERT_DOMAIN}:443", "${TS_CERT_DOMAIN}:8443"
+    assert serve["TCP"] == {"443": {"HTTPS": True}, "8443": {"HTTPS": True}}
+    assert serve["Web"][p443]["Handlers"] == {"/": {"Proxy": "http://agenteemplacamentos-portal:8765"}}
+    assert serve["Web"][p8443]["Handlers"] == {"/": {"Proxy": "http://agenteemplacamentos-mcp:8000"}}
+    assert set(serve["Web"]) == {p443, p8443}
+    assert serve["AllowFunnel"] == {p443: True, p8443: True}
 
 
 def test_portal_com_cookie_seguro_por_estar_atras_de_https():
     assert SERVICO["environment"]["PORTAL_COOKIE_SEGURO"] == "1"
+
+
+MCP = COMPOSE["services"].get("mcp", {})
+
+
+def test_mcp_roda_a_mesma_imagem_sem_porta_publicada():
+    assert MCP["image"] == SERVICO["image"] and MCP["container_name"] == "agenteemplacamentos-mcp"
+    assert MCP["command"] == ["python", "-m", "mcp_emplacamentos"]
+    assert "ports" not in MCP and MCP["networks"] == ["agenteemplacamentos_net"]
+
+
+def test_mcp_le_a_base_so_para_leitura_e_grava_so_o_proprio_estado():
+    assert MCP["volumes"] == ["/opt/agenteemplacamentos/dados:/dados:ro",
+                              "/opt/agenteemplacamentos/diagnostico:/diagnostico:ro",
+                              "agenteemplacamentos_mcp:/estado"]
+    assert MCP["read_only"] is True and MCP["depends_on"]["preparar"]["condition"] == "service_completed_successfully"
+
+
+def test_mcp_endurecido_e_com_limites():
+    assert MCP["cap_drop"] == ["ALL"] and "cap_add" not in MCP
+    assert "no-new-privileges:true" in MCP["security_opt"]
+    assert MCP["mem_limit"] and MCP["cpus"] and MCP["pids_limit"]
+
+
+def test_mcp_sem_segredo_fixo_e_url_publica_por_variavel():
+    env = MCP["environment"]
+    assert env["PORTAL_SENHA_HASH_B64"].startswith("${PORTAL_SENHA_HASH_B64")
+    assert env["MCP_URL_PUBLICA"] == "${MCP_URL_PUBLICA:-}"
+    assert "PORTAL_SEGREDO" not in env   # o MCP nao assina cookie do portal
+
+
+def test_imagem_leva_o_mcp_com_sdk_fixado_e_pasta_de_estado_do_usuario():
+    docker = (RAIZ / "Dockerfile").read_text(encoding="utf-8")
+    assert "COPY mcp_emplacamentos ./mcp_emplacamentos" in docker
+    assert re.search(r"chown 10001:10001 .*/estado", docker)
+    for req in ("requirements-prod.txt", "requirements.txt"):
+        assert "mcp==2.3.0" in (RAIZ / req).read_text(encoding="utf-8").splitlines()
+
+
+def test_ci_faz_fumaca_do_mcp():
+    ci = "".join(p.read_text(encoding="utf-8") for p in (RAIZ / ".github" / "workflows").glob("*.yml"))
+    assert "python -m mcp_emplacamentos" in ci and "/mcp" in ci

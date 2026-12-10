@@ -12,9 +12,11 @@ RUN pip install -r requirements-prod.txt
 COPY portal ./portal
 COPY coletor ./coletor
 COPY skill ./skill
+COPY mcp_emplacamentos ./mcp_emplacamentos
 
-# Pasta da auditoria: precisa pertencer ao usuario do portal, senao o volume nasce do root e o login quebra.
-RUN mkdir -p /logs && chown 10001:10001 /logs
+# Pastas gravaveis (auditoria do portal, estado OAuth do MCP): precisam pertencer ao usuario 10001,
+# senao o volume nomeado nasce do root e o login quebra.
+RUN mkdir -p /logs /estado && chown 10001:10001 /logs /estado
 
 USER 10001:10001
 EXPOSE 8765
