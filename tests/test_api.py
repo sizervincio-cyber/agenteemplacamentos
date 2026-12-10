@@ -1,4 +1,5 @@
 """F2: API e acesso. Base sintetica; sem login = 401; nada de dado pessoal em resposta mascarada nem em log."""
+import datetime as dt
 import json
 
 import pytest
@@ -188,6 +189,10 @@ def test_exportar_csv_mascarado_limitado_e_auditado(base_sintetica, tmp_path):
         linhas = [l for l in r.text.splitlines() if l.strip()]
         assert len(linhas) == 1 + 10
         assert "SINT0000" not in r.text and "Ficticio" not in r.text
+        # corte nunca e silencioso: cabecalhos e nome do arquivo dizem que e parcial
+        assert r.headers["x-truncado"] == "1" and r.headers["x-total-registros"] == "65"
+        assert r.headers["x-exportadas"] == "10"
+        assert "PARCIAL_10_de_65" in r.headers["content-disposition"]
         log = _auditoria(tmp_path)
         assert '"exportar"' in log and "SINT0000" not in log
 
@@ -357,8 +362,9 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
 def logado_robo(base_sintetica, tmp_path):
     diag = tmp_path / "diagnostico"
     diag.mkdir()
+    hoje = dt.datetime.now(dt.timezone(dt.timedelta(hours=-3))).date().isoformat()  # "hoje" em Brasilia, nunca fixo
     (diag / "agenda.json").write_text(json.dumps({
-        "dia": "2026-12-09", "rodadas": 1, "sucesso": True, "ultima_rodada": "2026-12-09T09:31:00+00:00",
+        "dia": hoje, "rodadas": 1, "sucesso": True, "ultima_rodada": "2026-12-09T09:31:00+00:00",
         "ultimo": {"ok": True, "esperado": 24103, "fonte_atualizada": "02/12/2026", "arquivo": "emplacamentos_x.xlsx",
                    "tentativas": [{"n": 1, "modo": "Dados com layout atual", "ok": True}], "quando": "2026-12-09T09:31:00+00:00"}}),
         encoding="utf-8")
@@ -390,3 +396,12 @@ def test_foto_do_robo_e_servida_como_png_e_so_da_pasta(logado_robo):
 
 def test_robo_sem_pasta_configurada_responde_que_nao_existe(logado):
     assert logado.get("/api/robo").json() == {"existe": False}
+
+
+def test_exportar_csv_completo_nao_e_marcado_como_parcial(base_sintetica, tmp_path):
+    cfg = _cfg(base_sintetica, tmp_path, limite_export=5000)
+    with TestClient(criar_app(cfg)) as c:
+        c.post("/api/login", json={"senha": SENHA}, headers=H)
+        r = c.get("/api/exportar.csv", params={"carga": "todas"})
+        assert r.headers["x-truncado"] == "0" and r.headers["x-exportadas"] == "65"
+        assert "PARCIAL" not in r.headers["content-disposition"]

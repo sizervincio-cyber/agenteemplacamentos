@@ -262,3 +262,45 @@ def test_todas_as_colunas_do_export_chegam_ao_portal(tmp_path):
 
     completa = b.revelar(r["linhas"][0]["_id"])
     assert {c["sql"] for c in r["colunas"]} <= set(completa)
+
+
+# ------------------------------------------- datas gravadas como texto dd/mm/aaaa
+
+def _base_datas_texto(tmp_path):
+    """Base criada pela skill com a data como TEXTO brasileiro (caso a celula do Excel nao seja data)."""
+    from tests import sintetico
+    skill = sintetico.carregar_skill()
+    dados = tmp_path / "dados"
+    dados.mkdir()
+    linhas = []
+    for i in range(1, 31):
+        l = sintetico.linha_sintetica(i)
+        l["DATA EMPLACAMENTO"] = l["DATA EMPLACAMENTO"].strftime("%d/%m/%Y")
+        linhas.append(l)
+    arq = sintetico.gerar_xlsx(tmp_path / "texto.xlsx", linhas)
+    skill.atualizar(dados, [arq], esperado=len(linhas), fonte_atualizada="01/12/2026",
+                    periodo="01/08/2026 a 01/12/2026", agora=sintetico.T1)
+    return dados, linhas
+
+
+def test_periodo_funciona_com_data_em_texto_brasileiro(tmp_path):
+    dados, linhas = _base_datas_texto(tmp_path)
+    b = Base(dados)
+    esperado = sum(1 for l in linhas if l["DATA EMPLACAMENTO"][3:5] == "09")
+    r = b.novos({"carga": "todas", "de": "2026-09-01", "ate": "2026-09-30"}, por=100)
+    assert esperado > 0 and r["total"] == esperado
+
+
+def test_serie_mensal_funciona_com_data_em_texto_brasileiro(tmp_path):
+    dados, linhas = _base_datas_texto(tmp_path)
+    s = Base(dados).serie_mensal()
+    assert s["meses"][0] == "2026-08" and s["meses"][-1] == "2026-09"
+    assert sum(sum(v) for v in s["series"].values()) == len(linhas)
+
+
+def test_exportacao_informa_quando_foi_cortada(base_sintetica):
+    b = Base(base_sintetica["dados"])
+    _cab, linhas, info = b.exportar({"carga": "todas"}, limite=10, com_info=True)
+    assert len(linhas) == 10 and info == {"total": 65, "exportadas": 10, "truncado": True}
+    _cab, linhas, info = b.exportar({"carga": "todas"}, limite=5000, com_info=True)
+    assert info == {"total": 65, "exportadas": 65, "truncado": False}

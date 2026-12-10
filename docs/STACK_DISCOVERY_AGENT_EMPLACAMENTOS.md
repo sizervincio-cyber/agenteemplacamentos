@@ -287,14 +287,18 @@ Conclusões:
 - O total da base pode ficar **acima** de 24.103 com o tempo, porque a base guarda linhas que saírem da janela do BI [REPO].
 - O total atual da base em produção: [NV].
 
-**Datas [REPO] (risco aberto):**
+**Datas [REPO] (corrigido em 10/12; risco residual baixo):**
 - A skill grava como ISO (`AAAA-MM-DD`) quando a célula do Excel é data.
-- Se a célula vier como texto (`dd/mm/aaaa`), o texto é mantido como veio.
-- O filtro de período do portal compara `substr(col,1,10)` com `AAAA-MM-DD` e só funciona com ISO.
-- O formato real em produção está [NV]. A consulta de conferência entregue ao usuário em 10/12 mostra esse formato.
+- Se a célula vier como texto exatamente `dd/mm/aaaa`, a skill também converte para ISO (`_valor`, linha 87). A versão
+  anterior deste documento dizia que o texto ficava como veio, e estava errada. Há teste que prova isso com a própria skill.
+- O filtro de período do portal compara `substr(col,1,10)` com `AAAA-MM-DD`. Só formatos fora do padrão (ex.: `d/m/aaaa`
+  ou data com hora em texto) ficariam de fora.
+- O formato real em produção continua [NV], mas a chance de problema caiu muito.
 
 **Exportação CSV do portal [REPO]:**
-- Corta em `PORTAL_LIMITE_EXPORT` (5.000) linhas, **sem aviso de truncamento no arquivo**.
+- Corta em `PORTAL_LIMITE_EXPORT` (5.000) linhas. Desde 10/12 o corte não é mais silencioso: o arquivo vem com
+  `PARCIAL_<exportadas>_de_<total>` no nome, a resposta traz `X-Truncado`, `X-Total-Registros` e `X-Exportadas`, e a
+  auditoria registra `truncado`.
 - Limite de 6 exportações por minuto.
 - Filtro padrão `carga=ultima`: sem `carga=todas`, "Novos" e o CSV mostram **só as linhas da última carga**, não o ano
   inteiro.
@@ -493,8 +497,8 @@ flowchart LR
 | R6 | Mudança na tela do Power BI quebra o robô | Média | Médio (a base para de atualizar, sem corromper) | histórico de 09/12 [PROD] | alerta ativo em caso de falha; já existem fotos e o log `CLIQUES` |
 | R7 | Indisponibilidade de capacidade do Power BI do site | Média | Baixo (pula o dia) | 09/12 à noite [PROD] | 2 rodadas pela manhã [REPO] |
 | R8 | Ausência de alertas | Alta | Médio | [INEX] | e-mail ou push no resultado de cada rodada |
-| R9 | Datas como texto quebram o filtro de período | [NV] | Médio | [REPO] | conferir o formato em produção; normalizar na leitura |
-| R10 | CSV truncado em 5.000 linhas sem aviso | Média | Médio | [REPO] | avisar no arquivo e na tela; paginação |
+| R9 | Data em formato fora do padrão (não `dd/mm/aaaa` nem ISO) fica fora do filtro de período | Baixa | Baixo | a skill já converte `dd/mm/aaaa` [REPO] | conferir o formato em produção |
+| R10 | CSV cortado em 5.000 linhas | Baixa | Baixo | corrigido em 10/12: o corte é sinalizado [REPO] | paginação, se for preciso exportar mais |
 | R11 | Root compartilhado (6 chaves SSH, vários projetos) | Média | Alto | [PROD] | revisar as chaves; usuário de deploy sem root |
 | R12 | Prompt injection e exfiltração via MCP | Média | Alto | futuro | ferramentas fechadas, sem SQL livre, limites de linhas, máscara, auditoria |
 | R13 | Licença e contrato da fonte (bi-scania) sobre coleta e redistribuição | [NV] | Alto | não há documento no repositório | validação jurídica antes de abrir para terceiros |

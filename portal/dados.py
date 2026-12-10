@@ -278,13 +278,15 @@ class Base:
                 "linhas": linhas, "colunas": cols, "papeis": papeis, "carga": escolhida,
                 "carga_inicial": bool(cargas) and escolhida == cargas[-1][0]}
 
-    def exportar(self, filtros, limite=5000):
-        """(cabecalho, linhas) mascarados, no maximo `limite` linhas."""
+    def exportar(self, filtros, limite=5000, com_info=False):
+        """(cabecalho, linhas) mascarados, no maximo `limite` linhas.
+
+        Com com_info=True devolve tambem {"total", "exportadas", "truncado"}: o corte nunca e silencioso."""
         if not self.existe():
-            return [], []
+            return ([], [], {"total": 0, "exportadas": 0, "truncado": False}) if com_info else ([], [])
         papeis = self.papeis()
         cols = self.colunas()
-        linhas, pagina = [], 1
+        linhas, pagina, total = [], 1, 0
         con = self._con()
         try:
             while len(linhas) < limite:
@@ -299,6 +301,8 @@ class Base:
                 pagina += 1
         finally:
             con.close()
+        if com_info:
+            return cols, linhas, {"total": total, "exportadas": len(linhas), "truncado": len(linhas) < total}
         return cols, linhas
 
     def revelar(self, id_linha):

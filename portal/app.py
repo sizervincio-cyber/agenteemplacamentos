@@ -293,16 +293,22 @@ def criar_app(config):
         if not lim_export.tentar(ip):
             raise HTTPException(status_code=429, detail="limite de exportacoes por minuto")
         f = _filtros(request, FILTROS_LINHA)
-        cols, linhas = base.exportar(f, config.limite_export)
+        cols, linhas, info = base.exportar(f, config.limite_export, com_info=True)
         audit.registrar("exportar", ip, obrigatorio=True, linhas=len(linhas), busca=bool(f.get("q")),
-                        filtros={k: v for k, v in f.items() if k != "q"})
+                        truncado=info["truncado"], filtros={k: v for k, v in f.items() if k != "q"})
         buf = io.StringIO()
         w = csv.writer(buf, delimiter=";")
         w.writerow([_celula_csv(c["original"]) for c in cols])
         for l in linhas:
             w.writerow([_celula_csv(v) for v in l])
+        nome = "emplacamentos_mascarado"
+        if info["truncado"]:  # o corte aparece no nome do arquivo, para quem abre no Excel
+            nome += f'_PARCIAL_{info["exportadas"]}_de_{info["total"]}'
         return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8",
-                        headers={"Content-Disposition": 'attachment; filename="emplacamentos_mascarado.csv"'})
+                        headers={"Content-Disposition": f'attachment; filename="{nome}.csv"',
+                                 "X-Total-Registros": str(info["total"]),
+                                 "X-Exportadas": str(info["exportadas"]),
+                                 "X-Truncado": "1" if info["truncado"] else "0"})
 
     # ---- interface
 

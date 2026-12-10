@@ -197,7 +197,7 @@
         if (estadoNovos.q && estadoNovos.carga === 'ultima') { estadoNovos.carga = 'todas'; form.elements.carga.value = 'todas'; anunciar('Busca feita em todas as cargas.'); }
         carregarNovos(resultado);
       });
-      $('#exportar').addEventListener('click', () => { lerForm(); const a = el('a', { href: `/api/exportar.csv?${qs(filtrosApi())}`, download: '' }); document.body.append(a); a.click(); a.remove(); anunciar('Exportação iniciada (dados mascarados, limitada e registrada).'); });
+      $('#exportar').addEventListener('click', () => { lerForm(); const a = el('a', { href: `/api/exportar.csv?${qs(filtrosApi())}`, download: '' }); document.body.append(a); a.click(); a.remove(); anunciar('Exportação iniciada (dados mascarados e registrada). Se passar do limite de linhas, o arquivo vem com PARCIAL no nome.'); });
       carregarNovos(resultado);
     } catch (e) { if (e.message !== 'sessao') limpar(raiz).append(erroCartao(e)); }
   }
