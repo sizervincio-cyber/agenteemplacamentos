@@ -48,7 +48,7 @@ desta sessão, então dados do sistema operacional (`ss`, `free`, `df`, firewall
    - a API JSON do portal existe, mas exige cookie de sessão de navegador, o que não serve para clientes de IA.
 5. **Não há justificativa comprovada para trocar a VPS, migrar para PostgreSQL ou reescrever o robô.** A base tem dezenas de
    milhares de linhas, e o SQLite com leitura somente-leitura e publicação atômica atende [REPO]. **O gargalo real é memória:**
-   a VPS tem 4 GB para 5 projetos e o robô chega a 90% do limite dele [PROD].
+   a VPS tem 4 GB para 5 projetos e o robô chega a cerca de 95% do limite dele (727 de 768 MB) [PROD].
 6. **Caminho recomendado** (detalhado na seção 18, a validar pelo próximo arquiteto):
    - publicar o portal por um **túnel de saída** (Cloudflare Tunnel ou equivalente), sem abrir porta e sem mexer no proxy
      dos outros projetos, com autenticação na borda;
@@ -167,7 +167,7 @@ o painel da Hostinger gerencia [PROD 09/12 19:47].
 |---|---|---|---|---|---|---|---|---|---|
 | `preparar` | `:latest` | 0:0 (só a capability `CHOWN`) | none | nenhuma | dados, entrada, diagnostico, segredos | n/a | `no` | n/a | Exited (0); faz o chown e sai |
 | `coletor` | `:latest` | 10001 | **none** | nenhuma | dados (rw), entrada (rw) | 512 MB, 0,5 CPU, 64 pids | unless-stopped | `python -m coletor --saude` | Up, healthy, 13 MB |
-| `buscador` | `:buscador` | 10001 | `agenteemplacamentos_saida` | nenhuma | segredos:ro, diagnostico, entrada | **768 MB**, 0,75 CPU, 256 pids, shm 256 MB, tmp 256 MB | unless-stopped | nenhum | Up; **727 MB / 768 MB (90%)** durante a coleta |
+| `buscador` | `:buscador` | 10001 | `agenteemplacamentos_saida` | nenhuma | segredos:ro, diagnostico, entrada | **768 MB**, 0,75 CPU, 256 pids, shm 256 MB, tmp 256 MB | unless-stopped | nenhum | Up; **727 MB / 768 MB (94,7%)** durante a coleta |
 | `portal` | `:latest` | 10001 | `agenteemplacamentos_net` | **127.0.0.1:18765→8765** | dados:ro, diagnostico:ro, volume `agenteemplacamentos_auditoria`:/logs | 256 MB, 0,5 CPU, 128 pids | unless-stopped | GET `/api/saude` | Up, healthy, 36 MB |
 
 - Todos os contêineres rodam com `read_only: true`, `cap_drop: ALL` e `no-new-privileges` [PROD].
@@ -192,7 +192,11 @@ o painel da Hostinger gerencia [PROD 09/12 19:47].
 - Trocar a tag no compose para `:<sha7>` e `:buscador-<sha7>` e reimplantar [REPO].
 - Não há rollback automatizado [INEX].
 
-**Risco de CI [REPO]:** o workflow publica `:latest` e `:buscador` em push de **qualquer branch** (`branches: ["**"]`).
+**Risco de CI [REPO] (corrigido em 10/12):** os testes rodam em push de qualquer branch (`branches: ["**"]`), mas o passo
+"Publicar no GHCR" só roda na branch padrão do repositório ou em `main`
+(`if: github.ref == ... default_branch || ... main`). Hoje a branch padrão é `claude/admiring-hypatia-29b9z5`. Uma branch
+experimental **não** publica imagem. A versão anterior deste documento dizia o contrário, e estava errada. O risco que
+permanece: a branch padrão não tem proteção, e o compose usa tags mutáveis (`:latest`, `:buscador`) em vez de digest.
 Um push numa branch experimental vira a imagem que a próxima implantação puxa.
 
 ---
@@ -481,11 +485,11 @@ flowchart LR
 
 | # | Risco | Prob. | Impacto | Evidência | Mitigação sugerida |
 |---|---|---|---|---|---|
-| R1 | Falta de memória na VPS (OOM do Chromium ou de outro projeto) durante a coleta | Média | Alto | buscador a 90% de 768 MB; 4 GB para cerca de 13 contêineres [PROD] | medir `free -h` e `docker stats` na coleta; só então ajustar limites |
+| R1 | Falta de memória na VPS (OOM do Chromium ou de outro projeto) durante a coleta | Média | Alto | buscador a 94,7% de 768 MB; 4 GB para cerca de 13 contêineres [PROD] | medir `free -h` e `docker stats` na coleta; só então ajustar limites |
 | R2 | Expor o portal com senha única e sem HTTPS | Alta, se exposto como está | Alto (LGPD, dados comerciais) | código [REPO] | autenticação na borda e identidade individual; HTTPS; cookie seguro |
 | R3 | Conflito com os proxies de outros projetos nas portas 80 e 443 | Alta | Médio (derruba outro projeto) | portas [PROD] | túnel de saída, sem mexer no Caddy alheio |
 | R4 | Backup só no mesmo disco | Média | Alto | `dados/backups` local [REPO]; snapshot da VM [NV] | cópia externa diária, cifrada |
-| R5 | `:latest` publicado por qualquer branch | Média | Alto | `imagem.yml` [REPO] | publicar só da branch de produção; fixar digest no compose |
+| R5 | Branch padrão sem proteção e compose com tags mutáveis (a publicação já é restrita à branch padrão) | Baixa | Alto | `imagem.yml` [REPO] | proteger a branch padrão; fixar `:<sha7>` ou digest no compose |
 | R6 | Mudança na tela do Power BI quebra o robô | Média | Médio (a base para de atualizar, sem corromper) | histórico de 09/12 [PROD] | alerta ativo em caso de falha; já existem fotos e o log `CLIQUES` |
 | R7 | Indisponibilidade de capacidade do Power BI do site | Média | Baixo (pula o dia) | 09/12 à noite [PROD] | 2 rodadas pela manhã [REPO] |
 | R8 | Ausência de alertas | Alta | Médio | [INEX] | e-mail ou push no resultado de cada rodada |
@@ -613,7 +617,7 @@ O que falta, e o comando somente leitura que resolve cada item (rodar com SSH na
 | `get_customer_history` / `get_purchase_recurrence` / `get_regional_market` | **não existem**; dependem da F6 (`identidade.py`) e de colunas de UF e município | CNPJ raiz, período | histórico agregado | CNPJ é dado comercial: exige escopo e auditoria |
 
 **C. Higiene da plataforma (antes de expor qualquer coisa)**
-- Publicar imagem só da branch de produção e fixar digest no compose (R5).
+- Proteger a branch padrão e fixar `:<sha7>` ou digest no compose (R5).
 - Backup externo cifrado (R4).
 - Alerta de falha do robô (R8).
 - Medir a memória e decidir os limites (R1).
@@ -640,7 +644,7 @@ Cada passo com teste, implantação e rollback por tag de commit.
 | MCP | novo `mcp/` (servidor e ferramentas), `Dockerfile` (ou um `Dockerfile.mcp`), `deploy/docker-compose.yml`, `.github/workflows/imagem.yml`, `tests/test_mcp.py` |
 | Datas | `portal/dados.py` (normalizar na leitura) ou a skill (vendorizada: **não editar**; normalizar fora dela) |
 | CSV truncado | `portal/app.py` e `portal/static/app.js` (aviso) |
-| CI restrita | `.github/workflows/imagem.yml` (branches) |
+| Versão fixa na implantação | `deploy/docker-compose.yml` (tags `:<sha7>`); proteção da branch padrão no GitHub |
 | Alertas | `buscador/agenda.py` (`ao_terminar`) mais um canal de notificação |
 | Backup externo | serviço novo no compose, ou rotina no host |
 
@@ -654,7 +658,7 @@ Cada passo com teste, implantação e rollback por tag de commit.
   - HTTPS e borda sem conflito de portas;
   - identidade por usuário;
   - servidor MCP somente leitura com OAuth;
-  - higiene operacional: alertas, backup externo, CI restrita e medição de memória.
+  - higiene operacional: alertas, backup externo, versão fixa na implantação e medição de memória.
 - **Restrições reais que o próximo arquiteto precisa respeitar:**
   - as portas 80 e 443 já são de outros projetos;
   - há 4 GB de RAM para 5 projetos;
@@ -677,6 +681,6 @@ Cada passo com teste, implantação e rollback por tag de commit.
 | Proxy reverso / HTTPS | inexistente no projeto | n/a | 80/443 ocupadas por outros projetos | Ausente | [PROD][INEX] | túnel de saída (A1) |
 | Domínio / DNS | inexistente no projeto | n/a | n/a | Ausente | [REPO]; DNS [NV] | subdomínio do usuário |
 | MCP | inexistente | n/a | n/a | Ausente | [INEX] | contêiner novo, somente leitura, OAuth |
-| CI/CD | GitHub Actions + GHCR | `.github/workflows/imagem.yml` | n/a | Funcional | [REPO] | publicar só da branch de produção; digest fixo |
+| CI/CD | GitHub Actions + GHCR | `.github/workflows/imagem.yml` | n/a | Funcional; publica só da branch padrão | [REPO] | proteger a branch padrão; tag fixa por commit no compose |
 | Logs / monitoramento | stdout do Docker + `diagnostico/` + cartão do portal | VPS | n/a | Funcional, sem alerta | [PROD][REPO] | alertas |
 | Backup | local, verificado, retenção de 30 | `dados/backups/` | n/a | Funcional, mesmo disco | [REPO] | cópia externa cifrada |
