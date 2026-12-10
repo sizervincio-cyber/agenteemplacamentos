@@ -91,42 +91,79 @@ def _visivel(page, regex):
     return False
 
 
-def _abrir_dialogo_exportar(page, cliques):
-    """Clica em 'Exportar dados' no menu dos tres pontos e CONFIRMA que o dialogo abriu.
-    Tenta, em ordem: item de menu por papel, clique forcado, teclado (foco + Enter) e, por ultimo, o texto visivel."""
-    nome = re.compile(r"^\s*exportar\s*dados\s*$|^\s*export\s*data\s*$", re.I)
-    for metodo in ("papel", "forcado", "teclado", "texto"):
-        for fr in page.frames:
+_PII = re.compile(r"\b[A-Z0-9]{17}\b|\b[A-Z]{3}[0-9][A-Z0-9][0-9]{2}\b")
+_CAUSA = re.compile(r"intercepts pointer events|not visible|outside of the viewport|not stable|detached|not enabled|Timeout \d+ms", re.I)
+METODOS = ("normal", "teclado", "js", "forcado")   # js = element.click(): passa por cima de camada que intercepta o mouse
+
+
+def _motivo_erro(e):
+    """Uma linha curta dizendo por que o clique falhou (ex.: '<div ...> intercepts pointer events'), sem dado pessoal."""
+    linhas = [l.strip() for l in str(e).splitlines() if l.strip()]
+    causa = next((l for l in reversed(linhas) if _CAUSA.search(l) and "intercepts" in l), None) \
+        or next((l for l in linhas if _CAUSA.search(l)), linhas[0] if linhas else type(e).__name__)
+    return _PII.sub("***", re.sub(r"\s+", " ", causa))[:160]
+
+
+def _primeiro_visivel(page, nome, papeis=("menuitem", "button", "option")):
+    for fr in page.frames:
+        try:
+            for papel in papeis:
+                for a in fr.get_by_role(papel, name=nome).all()[:5]:
+                    if a.is_visible():
+                        return a
+            for a in fr.get_by_text(nome).all()[:10]:
+                if a.is_visible():
+                    return a
+        except Exception:
+            continue
+    return None
+
+
+def _clicar_e_confirmar(page, achar, confirmou, cliques, etapa, reabrir=None, espera_ms=5000):
+    """Clica e CONFIRMA o efeito. Tenta, em ordem: clique normal, teclado (foco + Enter), element.click() via JS e
+    clique forcado. So passa ao proximo metodo se o anterior nao teve efeito; nunca repete depois de confirmar.
+    Registra cada metodo e, na falha, o motivo dado pelo navegador."""
+    for metodo in METODOS:
+        alvo = achar()
+        if alvo is None and reabrir is not None:
             try:
-                if metodo == "texto":
-                    itens = [a for a in fr.get_by_text(nome).all()[:10] if a.is_visible()]
-                else:
-                    itens = [a for papel in ("menuitem", "button", "option")
-                             for a in fr.get_by_role(papel, name=nome).all()[:5] if a.is_visible()]
-                if not itens:
-                    continue
-                alvo = itens[0]
-                if metodo == "teclado":
-                    alvo.focus(timeout=3000)
-                    alvo.press("Enter", timeout=3000)
-                else:
-                    alvo.click(timeout=5000, force=(metodo == "forcado"))
-                cliques.append({"etapa": "exportar_dados", "alvo": f"metodo={metodo}"})
-                for _ in range(10):
-                    page.wait_for_timeout(500)
-                    if _visivel(page, _DIALOGO):
-                        return
-                break                                     # clicou mas o dialogo nao abriu: proximo metodo
+                reabrir()
+                page.wait_for_timeout(800)
             except Exception as e:
-                cliques.append({"etapa": "exportar_dados", "alvo": f"metodo={metodo} erro={type(e).__name__}"})
-                continue
-        if not _visivel(page, re.compile(r"exportar\s*dados", re.I)):
-            # o menu fechou: reabre para o proximo metodo
-            try:
-                _abrir_menu_da_tabela(page, cliques)
-            except Exception:
-                pass
-    raise Falha("tela", "cliquei em Exportar dados mas o dialogo de exportacao nao abriu")
+                cliques.append({"etapa": etapa, "alvo": f"reabrir erro={_motivo_erro(e)}"})
+            alvo = achar()
+        if alvo is None:
+            cliques.append({"etapa": etapa, "alvo": f"metodo={metodo} alvo nao visivel"})
+            continue
+        try:
+            if metodo == "teclado":
+                alvo.focus(timeout=3000)
+                alvo.press("Enter", timeout=3000)
+            elif metodo == "js":
+                alvo.evaluate("e => e.click()")
+            else:
+                alvo.click(timeout=5000, force=(metodo == "forcado"))
+        except Exception as e:
+            cliques.append({"etapa": etapa, "alvo": f"metodo={metodo} erro={_motivo_erro(e)}"})
+            if confirmou():
+                return metodo
+            continue
+        for _ in range(max(espera_ms // 500, 1)):
+            page.wait_for_timeout(500)
+            if confirmou():
+                cliques.append({"etapa": etapa, "alvo": f"metodo={metodo}"})
+                return metodo
+        cliques.append({"etapa": etapa, "alvo": f"metodo={metodo} sem efeito"})
+    return None
+
+
+def _abrir_dialogo_exportar(page, cliques):
+    """Clica em 'Exportar dados' no menu dos tres pontos e CONFIRMA que o dialogo abriu."""
+    nome = re.compile(r"^\s*exportar\s*dados\s*$|^\s*export\s*data\s*$", re.I)
+    ok = _clicar_e_confirmar(page, lambda: _primeiro_visivel(page, nome), lambda: _visivel(page, _DIALOGO), cliques,
+                             "exportar_dados", reabrir=lambda: _abrir_menu_da_tabela(page, cliques))
+    if not ok:
+        raise Falha("tela", "cliquei em Exportar dados mas o dialogo de exportacao nao abriu")
 
 
 def _tentar(page, cred, resultado, registrar, modo, tempo_ms, espera_s, destino, agora, logins):
@@ -170,19 +207,17 @@ def _tentar(page, cred, resultado, registrar, modo, tempo_ms, espera_s, destino,
     registrar(page, "dialogo_exportar")
     baixados = []
     page.on("download", lambda d: baixados.append(d))
-    alvo = None
-    for fr in page.frames:
-        try:
-            b = fr.get_by_role("button", name=re.compile(r"^\s*exportar\s*$", re.I)).first
-            if b.count() and b.is_visible():
-                alvo = b
-                break
-        except Exception:
-            continue
-    if alvo is None:
+    botao = re.compile(r"^\s*exportar\s*$", re.I)
+    andamento = re.compile(r"exportando dados|exporting data", re.I)
+
+    def exportacao_saiu():                  # o Power BI fecha o dialogo e mostra "Exportando dados"; ou ja baixou/errou
+        return bool(baixados) or not _visivel(page, _DIALOGO) or _visivel(page, andamento) or _visivel(page, _ERRO_TELA)
+
+    if _primeiro_visivel(page, botao, papeis=("button",)) is None:
         raise Falha("tela", "botao Exportar do dialogo nao encontrado")
-    resultado["cliques"].append({"etapa": "confirmar_exportar", "alvo": "botao Exportar"})
-    alvo.click(timeout=5000)
+    if not _clicar_e_confirmar(page, lambda: _primeiro_visivel(page, botao, papeis=("button",)), exportacao_saiu,
+                               resultado["cliques"], "confirmar_exportar"):
+        raise Falha("tela", "cliquei em Exportar mas a exportacao nao comecou")
     for _ in range(espera_s * 2):
         if baixados:
             break

@@ -70,6 +70,10 @@ chown -R 10001:10001 /opt/agenteemplacamentos/segredos
    `Chassis Enriquecidos`. Pré-filtro diferente de `Apenas PJ e PF | Caminhão | Segmentos Pesados e Semi-Pesados` ou
    chassis ≠ `SIM`: **aborta sem baixar** (misturar recortes contamina a base).
 4. Passa o mouse na tabela → três pontos → **Exportar dados** → **Dados com layout atual** → **Exportar**.
+   Os dois cliques ("Exportar dados" e "Exportar") são **confirmados** (o diálogo abriu / a exportação começou). Se o
+   clique normal não tiver efeito (o Power BI cobre o menu com uma camada que intercepta o mouse), tenta teclado,
+   `element.click()` e clique forçado, nessa ordem, e nunca clica de novo depois de confirmar. A linha `CLIQUES` do log
+   mostra o método que funcionou e, na falha, o motivo dado pelo navegador.
 5. Grava `emplacamentos_AAAAMMDD_HHMMSS.xlsx.json` (esperado, fonte, período) e depois o `.xlsx` inteiro (rename
    atômico) em `entrada/`. O coletor valida o total contra o card e grava na base.
 

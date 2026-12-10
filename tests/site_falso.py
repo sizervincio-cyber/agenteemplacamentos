@@ -49,7 +49,7 @@ DASH_PBI = """<!doctype html><html><head><title>Dashboard</title></head><body><h
 
 
 # Pagina de exportacao estilo Power BI: cards, tabela com "..." que so aparece ao passar o mouse, menu, dialogo e download.
-def exportar_pbi(prefiltro, mais_sem_rotulo, rede_ocupada=False, cards_atrasados=False):
+def exportar_pbi(prefiltro, mais_sem_rotulo, rede_ocupada=False, cards_atrasados=False, menu_coberto=False, exportar_coberto=False):
     mais = ('<div id="mais" style="position:absolute;right:8px;top:6px;cursor:pointer">&bull;&bull;&bull;</div>'
             if mais_sem_rotulo else
             '<button id="mais" aria-label="Mais op&ccedil;&otilde;es" style="position:absolute;right:8px;top:6px">...</button>')
@@ -63,16 +63,38 @@ def exportar_pbi(prefiltro, mais_sem_rotulo, rede_ocupada=False, cards_atrasados
 <div class="visual-container vc" id="tab" style="left:28px;top:201px;width:900px;height:300px"><div class="visual-tableEx" aria-label="TABELA DE EXPORTA&Ccedil;&Atilde;O " style="position:relative;height:300px">%s
 <table><tr><th>CHASSI</th><th>PLACA</th></tr><tr><td>SINT0000000000001</td><td>SIN1A01</td></tr></table></div></div>
 <span style="display:none">Exportar dados</span>
-<div id="menu" role="menu" hidden style="position:absolute;left:800px;top:230px"><button role="menuitem"><span>Mostrar como uma tabela</span></button><button id="exp" role="menuitem"><span style="pointer-events:none">Exportar dados</span></button><button role="menuitem"><span>Obter insights</span></button><button role="menuitem"><span>Destaque</span></button><button role="menuitem"><span>Classificar em ordem decrescente</span></button><button role="menuitem"><span>Classificar por</span></button></div>
+%s
 <div id="dlg" hidden style="position:absolute;left:300px;top:150px;background:#fff;border:1px solid #000">Quais dados voc&ecirc; deseja exportar?
 <label><input type="radio" name="m" value="layout" checked> Dados com layout atual</label>
 <label><input type="radio" name="m" value="resumido"> Dados resumidos</label>
-<button id="ok">Exportar</button><button>Cancelar</button><p id="erro" role="alert"></p></div>
-<script>document.getElementById('mais').onclick=()=>{document.getElementById('menu').hidden=false};
-document.getElementById('exp').onclick=()=>{document.getElementById('menu').hidden=true;document.getElementById('dlg').hidden=false};
-document.getElementById('ok').onclick=async()=>{const m=document.querySelector('input[name=m]:checked').value;
+<button id="ok">Exportar</button><button>Cancelar</button></div>%s<p id="erro" role="alert"></p>
+<script>document.getElementById('mais').onclick=()=>{document.getElementById('menu').hidden=false;document.querySelectorAll('.capa-menu').forEach(c=>c.hidden=false)};
+document.getElementById('exp').onclick=()=>{document.getElementById('menu').hidden=true;document.querySelectorAll('.capa-menu').forEach(c=>c.remove());document.getElementById('dlg').hidden=false;document.querySelectorAll('.capa-dlg').forEach(c=>c.hidden=false)};
+document.getElementById('ok').onclick=async()=>{const m=document.querySelector('input[name=m]:checked').value;document.getElementById('dlg').hidden=true;document.querySelectorAll('.capa').forEach(c=>c.remove());
 const r=await fetch('/baixar?modo='+m);if(!r.ok){document.getElementById('erro').textContent='N\u00e3o foi poss\u00edvel criar o arquivo';return}
-const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='TABELA DE EXPORTA\u00c7\u00c3O.xlsx';document.body.appendChild(a);a.click()}</script>%s%s</body></html>""" % (prefiltro, mais, PING if rede_ocupada else "", ATRASO_CARDS if cards_atrasados else "")
+const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='TABELA DE EXPORTA\u00c7\u00c3O.xlsx';document.body.appendChild(a);a.click()}</script>%s%s</body></html>""" % (prefiltro, mais, _menu(menu_coberto), _capa_dialogo(exportar_coberto),
+                                          PING if rede_ocupada else "", ATRASO_CARDS if cards_atrasados else "")
+
+
+# Menu dos tres pontos. Coberto = como no Power BI real: itens <div role=menuitem> sem teclado e uma camada
+# transparente por cima que intercepta o mouse (o clique normal do robo fica esperando e estoura o tempo).
+def _menu(coberto):
+    if not coberto:
+        return ('<div id="menu" role="menu" hidden style="position:absolute;left:800px;top:230px">'
+                '<button role="menuitem"><span>Mostrar como uma tabela</span></button>'
+                '<button id="exp" role="menuitem"><span style="pointer-events:none">Exportar dados</span></button>'
+                '<button role="menuitem"><span>Obter insights</span></button><button role="menuitem"><span>Destaque</span></button>'
+                '<button role="menuitem"><span>Classificar em ordem decrescente</span></button>'
+                '<button role="menuitem"><span>Classificar por</span></button></div>')
+    return ('<div id="menu" role="menu" hidden style="position:absolute;left:800px;top:230px">'
+            '<div role="menuitem">Mostrar como uma tabela</div><div id="exp" role="menuitem">Exportar dados</div>'
+            '<div role="menuitem">Obter insights</div><div role="menuitem">Classificar por</div></div>'
+            '<div class="capa capa-menu" hidden style="position:absolute;left:790px;top:220px;width:320px;height:200px;z-index:9"></div>')
+
+
+def _capa_dialogo(coberto):
+    return ('<div class="capa capa-dlg" hidden style="position:absolute;left:280px;top:140px;width:700px;height:200px;z-index:9"></div>'
+            if coberto else "")
 
 
 PING = "<script>setInterval(()=>fetch('/ping').catch(()=>0),250)</script>"
@@ -98,7 +120,8 @@ def xlsx_falso():
 
 
 def iniciar(com_captcha=False, spa=False, menu_pbi=False, exportacao=False, falhas_export=0, mais_sem_rotulo=False,
-            prefiltro="Apenas PJ e PF | Caminh&atilde;o | Segmentos Pesados e Semi-Pesados", rede_ocupada=False, sem_capacidade=False, cards_atrasados=False):
+            prefiltro="Apenas PJ e PF | Caminh&atilde;o | Segmentos Pesados e Semi-Pesados", rede_ocupada=False, sem_capacidade=False, cards_atrasados=False,
+            menu_coberto=False, exportar_coberto=False):
     menu_pbi = menu_pbi or exportacao
     chamadas = {"login": 0, "downloads": [], "falhas": falhas_export}
 
@@ -132,7 +155,8 @@ def iniciar(com_captcha=False, spa=False, menu_pbi=False, exportacao=False, falh
             elif caminho == "/dashboard-truck/exportar":
                 if not self._logado():
                     return self._login()
-                self._enviar(exportar_pbi(prefiltro, mais_sem_rotulo, rede_ocupada, cards_atrasados) if exportacao else EXPORTAR)
+                self._enviar(exportar_pbi(prefiltro, mais_sem_rotulo, rede_ocupada, cards_atrasados, menu_coberto,
+                                          exportar_coberto) if exportacao else EXPORTAR)
             elif caminho == "/baixar":
                 chamadas["downloads"].append(parse_qs(self.path.partition("?")[2]).get("modo", [""])[0])
                 if chamadas["falhas"] > 0:

@@ -36,8 +36,8 @@ def _relatar(r):
         _imprimir_etapas(r)               # so na falha: o mapa das telas ajuda a ver onde parou
     tent = " | ".join(f"{t['n']}:{'ok' if t['ok'] else t.get('categoria')}" + ("" if t["ok"] else f" ({t.get('motivo')})")
                       for t in r.get("tentativas", []))
-    if not r.get("ok"):
-        print("CLIQUES " + json.dumps(r.get("cliques", []), ensure_ascii=False, separators=(",", ":")), flush=True)
+    # sempre: no sucesso mostra qual metodo de clique funcionou no Power BI real; na falha, por que nao funcionou
+    print("CLIQUES " + json.dumps(r.get("cliques", []), ensure_ascii=False, separators=(",", ":")), flush=True)
     print(f"EXPORTACAO ok={r.get('ok')} categoria={r.get('categoria')} motivo={r.get('motivo')} "
           f"esperado={r.get('esperado')} fonte_atualizada={r.get('fonte_atualizada')} arquivo={r.get('arquivo')} "
           f"tentativas={tent}", flush=True)

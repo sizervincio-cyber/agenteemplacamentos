@@ -336,3 +336,29 @@ def test_cards_que_demoram_a_carregar_sao_esperados(tmp_path):
     finally:
         srv.shutdown()
     assert r["ok"] is True, r["tentativas"]
+
+
+def test_exportar_dados_coberto_por_camada_invisivel_e_clicado_por_outro_metodo(tmp_path):
+    # Power BI real (09/12): o menu abriu, mas o clique normal em "Exportar dados" estourou o tempo e o dialogo nunca abriu.
+    srv, url, chamadas = site_falso.iniciar(exportacao=True, menu_coberto=True)
+    try:
+        r, destino = exportar_em(url, tmp_path)
+    finally:
+        srv.shutdown()
+    assert r["ok"] is True, r["cliques"]
+    assert chamadas["downloads"] == ["layout"] and len(r["tentativas"]) == 1
+    exp = [c["alvo"] for c in r["cliques"] if c["etapa"] == "exportar_dados"]
+    assert any("intercepts pointer events" in a for a in exp), exp      # o log diz POR QUE o clique normal falhou
+    assert exp[-1] == "metodo=js", exp                                  # e qual metodo abriu o dialogo
+
+
+def test_botao_exportar_do_dialogo_coberto_tambem_e_clicado_uma_unica_vez(tmp_path):
+    srv, url, chamadas = site_falso.iniciar(exportacao=True, exportar_coberto=True)
+    try:
+        r, destino = exportar_em(url, tmp_path)
+    finally:
+        srv.shutdown()
+    assert r["ok"] is True, r["cliques"]
+    assert chamadas["downloads"] == ["layout"]                          # nunca exporta duas vezes
+    conf = [c["alvo"] for c in r["cliques"] if c["etapa"] == "confirmar_exportar"]
+    assert any("intercepts pointer events" in a for a in conf), conf
