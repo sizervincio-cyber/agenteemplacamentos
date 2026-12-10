@@ -41,6 +41,11 @@ ESCOPO_BASE = ("Universo filtrado do BI: caminhoes, segmentos pesados e semipesa
                "apenas chassis enriquecidos. NAO e o mercado nacional total: participacoes sao dentro desta base.")
 AVISO_VAZIO = "Ausencia de linhas significa ausencia NA BASE para esses filtros, nao ausencia de emplacamentos no pais."
 POR_PAGINA_MAX = 50
+BUSCA_PAGINA_MAX = 3          # acima disso o cliente esta varrendo a base para contar (incidente de 10/12)
+BUSCA_MAX_JANELA = 20         # chamadas de buscar_emplacamentos por conexao a cada 10 minutos
+ROTA_ANALITICA = ("use radar_de_mercado (mapa completo em 1 chamada), ranking_de_clientes, ranking_de_modelos, "
+                  "participacao_por_segmento, mapa_mercado ou analisar_emplacamentos; o servidor calcula tudo "
+                  "sobre a base inteira, sem paginar")
 MAX_TEXTO = 200   # nenhum filtro legitimo passa disso; corta abuso por argumento gigante
 ROTULO = {"marca": "Marca", "modelo": "Modelo", "uf": "UF", "municipio": "Municipio"}
 SO_LEITURA = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
@@ -171,6 +176,7 @@ def criar_servidor(cfg: Config):
     lim_senha = LimiteJanela(5, 15 * 60)
     lim_chamadas = LimiteJanela(240, 60)
     lim_perfil = LimiteJanela(30, 60)        # perfil traz contato de PJ: freio contra raspagem por conexao
+    lim_busca = LimiteJanela(BUSCA_MAX_JANELA, 10 * 60)  # buscar e para ver exemplos, nao para varrer a base
 
     auth = AuthSettings(
         issuer_url=cfg.url_publica,
@@ -266,7 +272,8 @@ def criar_servidor(cfg: Config):
         r = base.serie_mensal(dimensao=dimensao, topo=max(1, min(int(topo), 20)), filtros=f)
         return contrato(r, f, ["o ultimo mes pode estar incompleto (a fonte e atualizada periodicamente)"])
 
-    @ferramenta(f"Lista registros INDIVIDUAIS (ate {POR_PAGINA_MAX} por pagina) para ver exemplos ou conferir "
+    @ferramenta(f"Lista registros INDIVIDUAIS (ate {POR_PAGINA_MAX} por pagina, no maximo {BUSCA_PAGINA_MAX} paginas) "
+                "para ver exemplos ou conferir "
                 "linhas. NAO use para contar, somar ou ranquear: para isso existem radar_de_mercado, "
                 "ranking_de_clientes, ranking_de_modelos e analisar_emplacamentos. Razao social de PJ e CNPJ vem "
                 "abertos; chassi, contatos, endereco e dados de pessoa fisica vem mascarados. 'busca' procura texto "
@@ -274,6 +281,14 @@ def criar_servidor(cfg: Config):
     def buscar_emplacamentos(de: str | None = None, ate: str | None = None, marca: str | None = None,
                              modelo: str | None = None, uf: str | None = None, municipio: str | None = None,
                              busca: str | None = None, pagina: int = 1, por_pagina: int = 20) -> dict[str, Any]:
+        if int(pagina) > BUSCA_PAGINA_MAX:
+            raise ToolError(f"buscar_emplacamentos mostra no maximo {BUSCA_PAGINA_MAX} paginas: ele serve para ver "
+                            f"exemplos, nao para contar, somar ou ranquear. Para totais e rankings {ROTA_ANALITICA}. "
+                            "Para ver linhas especificas, refine os filtros.")
+        tok = get_access_token()
+        if not lim_busca.tentar(tok.client_id if tok else "anonimo"):
+            raise ToolError(f"limite de buscas de linhas atingido (varredura detectada). Para contar ou ranquear "
+                            f"{ROTA_ANALITICA}.")
         f = {**_filtros(de, ate, marca, modelo, uf, municipio), "carga": "todas"}
         if busca:
             f["q"] = busca
@@ -283,7 +298,8 @@ def criar_servidor(cfg: Config):
             r.pop(chave, None)
         r["colunas"] = [c.get("original", c.get("sql")) for c in r.get("colunas", [])]
         return contrato(r, {k: v for k, v in f.items() if k != "q"},
-                        ["chassi, contatos, endereco e dados de pessoa fisica mascarados"])
+                        ["chassi, contatos, endereco e dados de pessoa fisica mascarados",
+                         f"amostra de linhas, nao use para contar: para totais e rankings {ROTA_ANALITICA}"])
 
     @ferramenta("Saude da coleta automatica: ultima rodada do robo no BI, resultado, total esperado e ultimas "
                 "cargas na base.")

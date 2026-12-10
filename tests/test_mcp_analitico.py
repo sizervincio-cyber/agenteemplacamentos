@@ -119,3 +119,38 @@ def test_autoverificacao_so_loga_numeros_e_rotulos_agregados(app, bi):
     assert r["reconciliacao"] == "aprovada" and r["ms"]["radar_frio"] >= 0
     for proibido in ("ALFA", "BETA", "FULANO", "9SINT", "11222333", "RUA"):
         assert proibido not in texto
+
+
+async def _erro(c, tok, nome, args):
+    res = (await _rpc(c, tok, "tools/call", {"name": nome, "arguments": args})).json()["result"]
+    assert res["isError"], res
+    return res["content"][0]["text"]
+
+
+async def test_busca_nao_varre_a_base_pagina_a_pagina(app):
+    """Incidente de 10/12: o ChatGPT paginou buscar_emplacamentos 132 vezes para montar ranking."""
+    async with _cliente(app) as c:
+        tok, _ = await _token(c)
+        a = tok["access_token"]
+        await _ferramenta(c, a, "buscar_emplacamentos", {"pagina": 3, "por_pagina": 5})
+        texto = await _erro(c, a, "buscar_emplacamentos", {"pagina": 4, "por_pagina": 5})
+        assert "radar_de_mercado" in texto and "ranking_de_clientes" in texto
+
+
+async def test_busca_tem_freio_por_conexao_e_nao_afeta_outra(app):
+    async with _cliente(app) as c:
+        tok_a, _ = await _token(c)
+        tok_b, _ = await _token(c)
+        for _ in range(20):
+            await _ferramenta(c, tok_a["access_token"], "buscar_emplacamentos", {"por_pagina": 1})
+        texto = await _erro(c, tok_a["access_token"], "buscar_emplacamentos", {"por_pagina": 1})
+        assert "radar_de_mercado" in texto and "analisar_emplacamentos" in texto
+        await _ferramenta(c, tok_b["access_token"], "buscar_emplacamentos", {"por_pagina": 1})
+        await _ferramenta(c, tok_a["access_token"], "radar_de_mercado", {"blocos": ["resumo"]})
+
+
+async def test_busca_avisa_que_nao_e_para_contar(app):
+    async with _cliente(app) as c:
+        tok, _ = await _token(c)
+        r = await _ferramenta(c, tok["access_token"], "buscar_emplacamentos", {"por_pagina": 5})
+        assert any("radar_de_mercado" in a for a in r["avisos"])
