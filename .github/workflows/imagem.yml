@@ -53,8 +53,11 @@ jobs:
           for i in $(seq 1 20); do curl -fs http://127.0.0.1:18000/saude && break || sleep 1; done
           test "$(docker inspect -f '{{.Config.User}}' mcp)" != ""
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:18000/mcp)" = "401"
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18000/mcp)" = "405"
+          # GET sem token: 401 com o caminho da descoberta (o ChatGPT detecta o OAuth assim); com token: 405
+          curl -s -D - -o /dev/null http://127.0.0.1:18000/mcp | grep -qi 'resource_metadata='
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer x' http://127.0.0.1:18000/mcp)" = "405"
           curl -fs http://127.0.0.1:18000/.well-known/oauth-authorization-server | grep -q registration_endpoint
+          curl -fs http://127.0.0.1:18000/.well-known/oauth-protected-resource | grep -q '/mcp"'
           # registro com callback fora da lista e recusado; o do ChatGPT passa (prova que o estado OAuth grava em /estado)
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"redirect_uris":["https://evil.example/cb"],"token_endpoint_auth_method":"none"}' http://127.0.0.1:18000/register)" = "400"
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"redirect_uris":["https://chatgpt.com/connector_platform_oauth_redirect"],"token_endpoint_auth_method":"none"}' http://127.0.0.1:18000/register)" = "201"
