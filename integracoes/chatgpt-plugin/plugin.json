@@ -1,6 +1,6 @@
 {
   "name": "agente-emplacamentos",
-  "version": "1.0.0",
+  "version": "3.0.0",
   "description": "MCP somente leitura da base de emplacamentos de caminhoes (OAuth 2.1 + PKCE).",
   "author": {
     "name": "Agente Emplacamentos"
@@ -16,8 +16,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Agente de Emplacamentos",
-    "shortDescription": "Emplacamentos de caminhoes: mercado, series e busca, so leitura.",
-    "longDescription": "Consulta a base de emplacamentos de caminhoes do Agente Emplacamentos: participacao de mercado por marca e modelo, serie mensal, busca filtrada e saude da coleta. Somente leitura; dados pessoais mascarados. A autorizacao usa OAuth com a senha do portal.",
+    "shortDescription": "Emplacamentos de caminhoes: radar de mercado, rankings e perfis, so leitura.",
+    "longDescription": "Consulta a base de emplacamentos de caminhoes do Agente Emplacamentos: radar de mercado em uma chamada, ranking de clientes e modelos, segmentos, mapa por UF e municipio, comparacao de periodos, recorrencia e perfil de cliente. Calculo no servidor, somente leitura, chassi sempre mascarado. A autorizacao usa OAuth com a senha do portal; cada conta conecta de forma independente.",
     "developerName": "Agente Emplacamentos",
     "category": "Productivity",
     "capabilities": [
@@ -25,9 +25,9 @@
     ],
     "websiteURL": "https://emplacamentos.taila737e1.ts.net",
     "defaultPrompt": [
-      "Qual a participacao de mercado por marca no ultimo mes?",
-      "Mostre a serie mensal de emplacamentos da marca lider.",
-      "Como esta a saude da coleta da base?"
+      "Me traga um mapa de emplacamentos de 2026 por segmento, os dez maiores clientes e os dez pesados mais vendidos.",
+      "Quais clientes mais recompraram em 2026 e qual o intervalo entre compras?",
+      "Compare o ultimo trimestre com o mesmo trimestre do ano anterior por fabricante."
     ],
     "brandColor": "#1F4E79",
     "composerIcon": "./assets/icon.png",

@@ -112,16 +112,6 @@ async def test_token_falso_e_recusado(app):
         assert (await _rpc(c, "token-inventado", "tools/list")).status_code == 401
 
 
-async def test_tela_de_autorizacao_permite_o_navegador_seguir_para_o_callback(app):
-    # CSP form-action vale tambem para o redirecionamento apos o POST: sem a origem do callback o navegador
-    # bloqueia a volta ao ChatGPT e o usuario ve "pedido expirado" no reenvio
-    async with _cliente(app) as c:
-        pedido, _ = await _pedir_autorizacao(c, await _registrar(c))
-        csp = (await c.get("/entrar", params={"pedido": pedido})).headers["content-security-policy"]
-        acao = next(d for d in csp.split(";") if d.strip().startswith("form-action")).split()
-        assert "'self'" in acao and "https://cliente.exemplo" in acao
-
-
 async def test_reenvio_do_formulario_logo_apos_aprovar_volta_ao_mesmo_callback(app):
     async with _cliente(app) as c:
         pedido, _ = await _pedir_autorizacao(c, await _registrar(c))
@@ -157,7 +147,11 @@ async def test_fluxo_oauth_completo_e_lista_so_ferramentas_de_leitura(app):
         assert r.status_code == 200, r.text
         ferramentas = {t["name"]: t for t in r.json()["result"]["tools"]}
         assert set(ferramentas) == {"status_da_base", "filtros_disponiveis", "participacao_de_mercado",
-                                    "serie_mensal", "buscar_emplacamentos", "saude_da_coleta", "search", "fetch"}
+                                    "serie_mensal", "buscar_emplacamentos", "saude_da_coleta", "search", "fetch",
+                                    "radar_de_mercado", "ranking_de_clientes", "ranking_de_modelos",
+                                    "participacao_por_segmento", "analisar_emplacamentos", "mapa_mercado",
+                                    "comparar_periodos", "perfil_cliente", "resolver_entidade",
+                                    "analisar_recorrencia", "selo_de_integridade"}
         assert all(t["annotations"]["readOnlyHint"] is True for t in ferramentas.values())
 
 

@@ -12,7 +12,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-from portal.seguranca import mascarar_celula, mascarar_chave
+from portal.seguranca import mascarar_celula, mascarar_chave, mascarar_linha
 from portal.skill_ref import carregar_skill
 
 DB_NOME = "emplacamentos.db"
@@ -34,6 +34,8 @@ ALIASES = {
              "emplacamento", "data"],
     "uf": ["uf", "estado", "uf_emplacamento", "uf_do_emplacamento", "estado_emplacamento"],
     "municipio": ["municipio", "cidade", "municipio_emplacamento", "municipio_do_emplacamento"],
+    "tipo_pessoa": ["tipo_pessoa", "tipo_de_pessoa"],
+    "cnpj": ["cnpj_empresa", "cnpj_cliente", "cnpj"],
 }
 SEM_VALOR = "(sem valor)"
 
@@ -188,7 +190,7 @@ class Base:
 
     # ---------------------------------------------------------------- filtros
 
-    def _where(self, filtros, permitidos, papeis, cargas=None):
+    def _where(self, filtros, permitidos, papeis, cargas=None, busca_sensivel=True):
         desconhecidos = set(filtros) - permitidos
         if desconhecidos:
             raise ErroConsulta("filtro nao suportado: " + ", ".join(sorted(desconhecidos)))
@@ -215,8 +217,13 @@ class Base:
         if q:
             if len(q) < BUSCA_MIN:
                 raise ErroConsulta(f"a busca precisa de pelo menos {BUSCA_MIN} caracteres")
-            alvos = [papeis[p] for p in ("chassi", "placa", "modelo", "municipio", "marca") if papeis.get(p)]
-            partes = ["chave LIKE ? ESCAPE '\\'"] + [f'"{c}" LIKE ? ESCAPE \'\\\'' for c in alvos]
+            # sem busca_sensivel (MCP), chassi e chave ficam fora: busca por trecho viraria oraculo para
+            # reconstruir o chassi inteiro a partir da mascara
+            papeis_busca = ("chassi", "placa", "modelo", "municipio", "marca") if busca_sensivel else \
+                ("placa", "modelo", "municipio", "marca")
+            alvos = [papeis[p] for p in papeis_busca if papeis.get(p)]
+            partes = (["chave LIKE ? ESCAPE '\\'"] if busca_sensivel else []) + \
+                [f'"{c}" LIKE ? ESCAPE \'\\\'' for c in alvos]
             cl.append("(" + " OR ".join(partes) + ")")
             pr.extend([_like(q)] * len(partes))
         if cargas is not None:
@@ -238,10 +245,10 @@ class Base:
                 raise ErroConsulta("carga invalida")
         return (" WHERE " + " AND ".join(cl)) if cl else "", pr
 
-    def _selecionar(self, con, filtros, pagina, por, papeis):
+    def _selecionar(self, con, filtros, pagina, por, papeis, busca_sensivel=True):
         cols = self.colunas()
         cargas = self._cargas(con)
-        where, pr = self._where(filtros, FILTROS_LINHA, papeis, cargas)
+        where, pr = self._where(filtros, FILTROS_LINHA, papeis, cargas, busca_sensivel)
         total = con.execute(f"SELECT COUNT(*) FROM emplacamentos{where}", pr).fetchone()[0]
         por = max(1, min(int(por), LIMITE_POR_PAGINA))
         pagina = max(1, int(pagina))
@@ -255,7 +262,7 @@ class Base:
 
     # ------------------------------------------------------------------ novos
 
-    def novos(self, filtros, pagina=1, por=25):
+    def novos(self, filtros, pagina=1, por=25, busca_sensivel=True):
         vazio = {"total": 0, "pagina": 1, "por": por, "paginas": 0, "linhas": [], "colunas": [],
                  "carga": None, "carga_inicial": False}
         if not self.existe():
@@ -263,14 +270,14 @@ class Base:
         papeis = self.papeis()
         con = self._con()
         try:
-            cols, cargas, total, por, pagina, rows = self._selecionar(con, filtros, pagina, por, papeis)
+            cols, cargas, total, por, pagina, rows = self._selecionar(con, filtros, pagina, por, papeis,
+                                                                      busca_sensivel)
         finally:
             con.close()
         linhas = []
         for r in rows:
             l = {"_id": r["_id"], "primeira_carga": r["primeira_carga"]}
-            for c in cols:
-                l[c["sql"]] = self._masc(c["sql"], r[c["sql"]], papeis)
+            l.update(mascarar_linha({c["sql"]: r[c["sql"]] for c in cols}, papeis, "lista"))
             linhas.append(l)
         carga = filtros.get("carga") or "ultima"
         escolhida = cargas[0][0] if carga == "ultima" and cargas else carga
@@ -293,7 +300,8 @@ class Base:
                 _cols, _cargas, total, por, _pg, rows = self._selecionar(
                     con, filtros, pagina, LIMITE_POR_PAGINA, papeis)
                 for r in rows:
-                    linhas.append([self._masc(c["sql"], r[c["sql"]], papeis) for c in cols])
+                    m = mascarar_linha({c["sql"]: r[c["sql"]] for c in cols}, papeis, "lista")
+                    linhas.append([m[c["sql"]] for c in cols])
                     if len(linhas) >= limite:
                         break
                 if not rows or pagina * por >= total:
