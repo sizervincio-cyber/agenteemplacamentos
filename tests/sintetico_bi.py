@@ -124,11 +124,23 @@ def linhas_bi():
     return linhas
 
 
-def criar_base_bi(dados_dir):
+def pf_sem_nome(qtd, uf_linha_modelo=None):
+    """Pessoas fisicas como o BI real entrega: sem nome e sem CNPJ (cada uma e um comprador desconhecido)."""
+    base = next(l for l in linhas_bi() if l["TIPO PESSOA"] == "FISICA")
+    extras = []
+    for i in range(qtd):
+        l = dict(base)
+        l.update({"NOME EMPRESA": "", "CHASSI": f"9SINTPFSEMNOME{i:03d}", "PLACA": f"PFS{i:04d}",
+                  "DATA EMPLACAMENTO": dt.date(2026, 5, 1 + i)})
+        extras.append(l)
+    return extras
+
+
+def criar_base_bi(dados_dir, extras=()):
     skill = carregar_skill()
     dados = Path(dados_dir)
     dados.mkdir(parents=True, exist_ok=True)
-    linhas = linhas_bi()
+    linhas = linhas_bi() + list(extras)
     arq = gerar_xlsx(dados.parent / "sint_bi.xlsx", linhas, CABECALHO_REAL)
     skill.atualizar(dados, [arq], esperado=len(linhas), fonte_atualizada="03/12/2026",
                     periodo="01/08/2021 a 03/12/2026", agora=dt.datetime(2026, 12, 4, 8, 30))

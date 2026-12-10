@@ -291,3 +291,32 @@ def test_selo_so_declara_verificada_com_tudo_aprovado(bi):
     assert bi["motor"].selo(painel, {})["integridade"] == "verificada"
     ruim = {**painel, "backup": {"base_integra": False, "integro": True, "identico": True}}
     assert bi["motor"].selo(ruim, {})["integridade"] == "falhou"
+
+
+# ------------------------------------------------------------------ incidente: PF sem nome virou "cliente" (10/12)
+
+@pytest.fixture(scope="module")
+def bi_pf(tmp_path_factory):
+    from tests.sintetico_bi import pf_sem_nome
+    meta = criar_base_bi(tmp_path_factory.mktemp("bi_pf") / "dados", extras=pf_sem_nome(12))
+    return {**meta, "motor": Motor(Base(meta["dados"]), lambda: {"fonte_atualizada": "2026-12-03"})}
+
+
+def test_pf_sem_nome_nao_vira_um_comprador_no_ranking(bi_pf):
+    """Na base real as PF vem sem nome: 132 linhas de PF de GO viravam o '5o maior cliente'."""
+    r = bi_pf["motor"].ranking_de_clientes("2026-01-01", "2026-12-31", limite=50)
+    assert all(x["quantidade"] < 12 for x in r["resultado"]), r["resultado"][:3]
+    assert any("sem identificacao" in a for a in r["contrato"]["avisos_relevantes"])
+
+
+def test_pf_sem_nome_nao_conta_como_um_comprador_distinto(bi_pf):
+    m = bi_pf["motor"]
+    todos = m.analisar("2026-01-01", "2026-12-31", metricas=["compradores_distintos"])
+    pj = m.analisar("2026-01-01", "2026-12-31", filtros={"tipo_pessoa": "JURIDICA"}, metricas=["compradores_distintos"])
+    # a unica PF identificavel e a que tem nome; as 12 sem nome nao viram 1 comprador ficticio
+    assert todos["resultado"][0]["compradores_distintos"] == pj["resultado"][0]["compradores_distintos"] + 1
+
+
+def test_agrupar_por_cliente_com_pf_sem_nome_nao_quebra(bi_pf):
+    r = bi_pf["motor"].analisar("2026-01-01", "2026-12-31", agrupar_por=["cliente"], limite=50)
+    assert sum(x["quantidade"] for x in r["resultado"]) == len(_ano(bi_pf["linhas"], 2026))

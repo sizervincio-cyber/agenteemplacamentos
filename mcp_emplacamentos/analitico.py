@@ -32,6 +32,7 @@ ORIGEM = "BI_EMPLACAMENTOS"
 UNIDADE = "emplacamento (1 registro = 1 chassi)"
 NAO_INFORMADO = "(nao informado)"
 PF_ROTULO = "Pessoa fisica (nome protegido)"
+SEM_ID_ROTULO = "(comprador nao identificado na fonte)"
 LIMITE_MAX = 200
 SAL = os.urandom(16)   # impressao do chassi e id de pessoa fisica: nao reversivel e muda a cada processo
 
@@ -179,10 +180,14 @@ class Snapshot:
                                     {"tipo_pessoa": "tipo_pessoa", "cnpj": "cnpj"})
             raiz = a.get("raiz") if pj else None
             c14 = a.get("cnpj14") if pj and a["status"] == "valido" else None
+            # comprador sem CNPJ e sem nome na fonte (o BI real entrega PF assim) fica SEM identidade (NULL):
+            # entra nos totais, mas nunca vira "um cliente" nem conta como comprador distinto
             if pj and raiz:
                 cid = "PJ:" + raiz
+            elif not chave_nome(nome):
+                cid = None
             elif pj:
-                cid = "NV:" + (chave_nome(nome) or "SEM_NOME")
+                cid = "NV:" + chave_nome(nome)
             else:
                 cid = "PF:" + _hash(chave_nome(nome), r.get(self.origem.get("uf_emplacamento", ""), ""))
             eid = ("EST:" + c14) if c14 else cid
@@ -222,6 +227,8 @@ class Snapshot:
         return [*self.origem, *DERIVADAS]
 
     def rotulo_cliente(self, cid):
+        if not cid:
+            return SEM_ID_ROTULO
         if cid.startswith("PF:"):
             return PF_ROTULO
         return self.nome_id.get(cid) or NAO_INFORMADO
@@ -386,7 +393,7 @@ class Motor:
         if d == "cliente":
             return snap.rotulo_cliente(v)
         if d == "estabelecimento":
-            return PF_ROTULO if v.startswith("PF:") else (snap.nome_est.get(v) or snap.rotulo_cliente(v))
+            return PF_ROTULO if (v or "").startswith("PF:") else (snap.nome_est.get(v) or snap.rotulo_cliente(v))
         if d == "raiz_cnpj":
             return _fmt_raiz(v) if v else NAO_INFORMADO
         if d == "cnpj":
@@ -513,13 +520,16 @@ class Motor:
         universo, aplicados = self._universo(snap, de, ate, filtros)
         n = universo["quantidade"]
         rows = snap.sql(f"SELECT {col}, COUNT(*) FROM fato{universo['where']} GROUP BY {col}", universo["params"])
-        linhas = []
+        linhas, sem_id = [], 0
         for ident, q in rows:
+            if not ident:
+                sem_id += q
+                continue
             pf = ident.startswith("PF:")
             nome = PF_ROTULO if pf else (snap.nome_est.get(ident) if col == "estab_id" else None) \
                 or snap.rotulo_cliente(ident)
             linhas.append({"_id": ident, "cliente": nome, "quantidade": q, "share": _pct(q, n)})
-        soma = sum(l["quantidade"] for l in linhas)
+        soma = sum(l["quantidade"] for l in linhas) + sem_id
         linhas.sort(key=lambda l: (-l["quantidade"], l["cliente"], l["_id"]))
         dentro, _ = self._cortar(linhas, self._limite(limite, 10), lambda l: l["quantidade"], incluir_empates)
         saida = []
@@ -557,6 +567,9 @@ class Motor:
                           "publico) somam juntas; use consolidacao=ESTABELECIMENTO para separar")
         nv = snap.sql(f"SELECT COUNT(*) FROM fato{self._e(universo['where'], 'pj = 1 AND raiz_cnpj = ' + chr(39) * 2)}",
                       universo["params"])[0][0]
+        if sem_id:
+            avisos.append(f"{sem_id} emplacamento(s) sem identificacao do comprador na fonte (sem nome e sem CNPJ, "
+                          "em geral pessoa fisica): entram nos totais, mas ficam fora do ranking")
         if nv:
             avisos.append(f"{nv} registro(s) de PJ sem CNPJ valido na fonte: agrupados pelo nome (cnpj_validado=false)")
         return {"resultado": saida, "total_de_compradores": len(linhas),
@@ -711,7 +724,7 @@ class Motor:
                         f"GROUP BY cliente_id, data ORDER BY cliente_id, data", universo["params"])
         por = defaultdict(list)
         for cid, data, q in rows:
-            if data:
+            if cid and data:
                 por[cid].append((dt.date.fromisoformat(data), q))
         ref = dt.date.fromisoformat(snap.data_max) if snap.data_max else dt.date.today()
         minimo = max(1, int(min_dias_compra or 2))
