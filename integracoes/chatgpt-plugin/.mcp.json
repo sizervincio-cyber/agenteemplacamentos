@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "emplacamentos": {
+      "type": "http",
+      "url": "https://emplacamentos.taila737e1.ts.net/mcp"
+    }
+  }
+}

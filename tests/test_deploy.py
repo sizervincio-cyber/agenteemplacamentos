@@ -239,15 +239,29 @@ def test_chave_do_tailscale_vem_de_arquivo_do_projeto_e_so_na_primeira_entrada()
     assert TS["volumes"] == ["agenteemplacamentos_tailscale:/var/lib/tailscale"]
 
 
-def test_funnel_entrega_portal_na_443_e_mcp_na_8443_e_nada_mais():
+ROTAS_MCP = ("/mcp", "/authorize", "/token", "/register", "/revoke", "/entrar",
+             "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server")
+
+
+def test_funnel_so_na_443_portal_na_raiz_e_rotas_do_mcp_por_caminho():
+    # ChatGPT e Claude nao conectam em porta diferente de 443: MCP e OAuth moram na 443, por caminho
     cfg = COMPOSE["configs"][TS["configs"][0]["source"]]["content"].replace("$$", "$")
     serve = __import__("json").loads(cfg)
-    p443, p8443 = "${TS_CERT_DOMAIN}:443", "${TS_CERT_DOMAIN}:8443"
-    assert serve["TCP"] == {"443": {"HTTPS": True}, "8443": {"HTTPS": True}}
-    assert serve["Web"][p443]["Handlers"] == {"/": {"Proxy": "http://agenteemplacamentos-portal:8765"}}
-    assert serve["Web"][p8443]["Handlers"] == {"/": {"Proxy": "http://agenteemplacamentos-mcp:8000"}}
-    assert set(serve["Web"]) == {p443, p8443}
-    assert serve["AllowFunnel"] == {p443: True, p8443: True}
+    p443 = "${TS_CERT_DOMAIN}:443"
+    assert serve["TCP"] == {"443": {"HTTPS": True}}
+    assert set(serve["Web"]) == {p443} and serve["AllowFunnel"] == {p443: True}
+    rotas = serve["Web"][p443]["Handlers"]
+    assert rotas["/"] == {"Proxy": "http://agenteemplacamentos-portal:8765"}
+    assert set(rotas) == {"/", *ROTAS_MCP}
+    # o Tailscale tira o ponto de montagem e cola o caminho do destino: destino = mesmo caminho no MCP
+    for rota in ROTAS_MCP:
+        assert rotas[rota] == {"Proxy": "http://agenteemplacamentos-mcp:8000" + rota}, rota
+
+
+def test_rotas_do_mcp_na_443_nao_colidem_com_o_portal():
+    fonte = (RAIZ / "portal" / "app.py").read_text(encoding="utf-8")
+    for rota in ROTAS_MCP:
+        assert f'"{rota}"' not in fonte and f'"{rota}/' not in fonte, rota
 
 
 def test_portal_com_cookie_seguro_por_estar_atras_de_https():
@@ -294,3 +308,25 @@ def test_imagem_leva_o_mcp_com_sdk_fixado_e_pasta_de_estado_do_usuario():
 def test_ci_faz_fumaca_do_mcp():
     ci = "".join(p.read_text(encoding="utf-8") for p in (RAIZ / ".github" / "workflows").glob("*.yml"))
     assert "python -m mcp_emplacamentos" in ci and "/mcp" in ci
+
+
+PLUGIN = RAIZ / "integracoes" / "chatgpt-plugin"
+
+
+def test_pacote_do_plugin_aponta_o_mcp_na_443_nos_dois_formatos():
+    import json
+    from urllib.parse import urlsplit
+    for manifesto, servidores in (("plugin.json", "mcp.json"), (".codex-plugin/plugin.json", ".mcp.json")):
+        m = json.loads((PLUGIN / manifesto).read_text(encoding="utf-8"))
+        assert m["name"] == "agente-emplacamentos" and (PLUGIN / m["interface"]["logo"]).is_file()
+        assert (PLUGIN / m["mcpServers"]).resolve() == (PLUGIN / servidores).resolve()
+        url = json.loads((PLUGIN / servidores).read_text(encoding="utf-8"))["mcpServers"]["emplacamentos"]["url"]
+        partes = urlsplit(url)
+        assert partes.scheme == "https" and partes.port is None and partes.path == "/mcp", url
+
+
+def test_pacote_do_plugin_nao_carrega_segredo():
+    texto = " ".join(p.read_text(encoding="utf-8", errors="ignore").lower()
+                     for p in PLUGIN.rglob("*") if p.is_file() and p.suffix != ".png")
+    for proibido in ("senha_hash", "segredo", "token\":", "authkey", "tskey", "password"):
+        assert proibido not in texto, proibido

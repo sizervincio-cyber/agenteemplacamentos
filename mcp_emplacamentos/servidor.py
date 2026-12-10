@@ -335,9 +335,12 @@ class SoPost:
     - Sem token, qualquer metodo segue para o SDK, que responde 401 com o caminho da descoberta OAuth
       (o ChatGPT detecta o OAuth assim; um 405 aqui quebra o cadastro do conector).
     - Com token, GET (SSE), DELETE e o resto param aqui com 405.
-    - /.well-known/oauth-protected-resource na raiz e apelido do documento do /mcp (clientes procuram nos dois)."""
+    - /.well-known/oauth-protected-resource na raiz e apelido do documento do /mcp (clientes procuram nos dois).
+    - /.well-known/oauth-authorization-server/mcp e apelido do metadado do servidor OAuth (RFC 8414 com caminho).
+    - O metadado do servidor OAuth anuncia tambem "none" (cliente publico com PKCE), que o SDK ja aceita."""
 
     RAIZ_PRM = "/.well-known/oauth-protected-resource"
+    RAIZ_AS = "/.well-known/oauth-authorization-server"
 
     def __init__(self, app, caminho="/mcp"):
         self.app, self.caminho = app, caminho
@@ -348,6 +351,9 @@ class SoPost:
             caminho = scope.get("path", "").rstrip("/")
             if caminho == self.RAIZ_PRM:
                 scope = {**scope, "path": self.RAIZ_PRM + self.caminho, "raw_path": (self.RAIZ_PRM + self.caminho).encode()}
+            elif caminho in (self.RAIZ_AS, self.RAIZ_AS + self.caminho):
+                scope = {**scope, "path": self.RAIZ_AS, "raw_path": self.RAIZ_AS.encode()}
+                return await self._metadado_as(scope, receive, send)
             elif caminho == self.caminho and scope["method"] != "POST" and \
                     any(k == b"authorization" for k, _ in scope.get("headers") or []):
                 corpo = b'{"erro":"metodo nao permitido"}'
@@ -357,6 +363,32 @@ class SoPost:
                 await send({"type": "http.response.body", "body": corpo})
                 return
         await self.app(scope, receive, send)
+
+    async def _metadado_as(self, scope, receive, send):
+        """Repassa ao SDK e acrescenta "none" aos metodos de autenticacao do token."""
+        inicio, partes = {}, []
+
+        async def guarda(msg):
+            if msg["type"] == "http.response.start":
+                inicio.update(msg)
+            else:
+                partes.append(msg.get("body", b""))
+
+        await self.app(scope, receive, guarda)
+        corpo = b"".join(partes)
+        if inicio.get("status") == 200:
+            try:
+                doc = json.loads(corpo)
+                metodos = doc.get("token_endpoint_auth_methods_supported") or []
+                if "none" not in metodos:
+                    doc["token_endpoint_auth_methods_supported"] = [*metodos, "none"]
+                corpo = json.dumps(doc).encode()
+            except ValueError:
+                pass
+        headers = [(k, v) for k, v in inicio.get("headers", []) if k.lower() != b"content-length"]
+        headers.append((b"content-length", str(len(corpo)).encode()))
+        await send({"type": "http.response.start", "status": inicio.get("status", 500), "headers": headers})
+        await send({"type": "http.response.body", "body": corpo})
 
 
 def criar_app(cfg: Config):

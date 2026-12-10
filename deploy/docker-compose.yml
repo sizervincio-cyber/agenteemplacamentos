@@ -133,7 +133,7 @@ services:
     pids_limit: 128
 
   # MCP SOMENTE LEITURA para ChatGPT, Claude, Muse e outros agentes (OAuth 2.1 + PKCE; autoriza com a senha
-  # do portal). Mesma imagem, sem porta no host: so o Tailscale Funnel chega nele (https://...ts.net:8443/mcp).
+  # do portal). Mesma imagem, sem porta no host: so o Tailscale Funnel chega nele (https://...ts.net/mcp, porta 443).
   # Sem MCP_URL_PUBLICA sobe em espera (503), sem expor nada.
   mcp:
     image: ghcr.io/sizervincio-cyber/agenteemplacamentos:latest
@@ -210,12 +210,22 @@ services:
 
 configs:
   agenteemplacamentos_ts_serve:
-    # $$ = cifrao literal; o Tailscale troca ${TS_CERT_DOMAIN} pelo nome .ts.net da maquina
+    # $$ = cifrao literal; o Tailscale troca ${TS_CERT_DOMAIN} pelo nome .ts.net da maquina.
+    # Tudo na 443 (ChatGPT e Claude nao conectam em outra porta). O Tailscale tira o ponto de montagem
+    # e cola o caminho do destino, por isso cada rota do MCP aponta para o MESMO caminho no container.
     content: |
-      {"TCP": {"443": {"HTTPS": true}, "8443": {"HTTPS": true}},
-       "Web": {"$${TS_CERT_DOMAIN}:443": {"Handlers": {"/": {"Proxy": "http://agenteemplacamentos-portal:8765"}}},
-               "$${TS_CERT_DOMAIN}:8443": {"Handlers": {"/": {"Proxy": "http://agenteemplacamentos-mcp:8000"}}}},
-       "AllowFunnel": {"$${TS_CERT_DOMAIN}:443": true, "$${TS_CERT_DOMAIN}:8443": true}}
+      {"TCP": {"443": {"HTTPS": true}},
+       "Web": {"$${TS_CERT_DOMAIN}:443": {"Handlers": {
+          "/": {"Proxy": "http://agenteemplacamentos-portal:8765"},
+          "/mcp": {"Proxy": "http://agenteemplacamentos-mcp:8000/mcp"},
+          "/authorize": {"Proxy": "http://agenteemplacamentos-mcp:8000/authorize"},
+          "/token": {"Proxy": "http://agenteemplacamentos-mcp:8000/token"},
+          "/register": {"Proxy": "http://agenteemplacamentos-mcp:8000/register"},
+          "/revoke": {"Proxy": "http://agenteemplacamentos-mcp:8000/revoke"},
+          "/entrar": {"Proxy": "http://agenteemplacamentos-mcp:8000/entrar"},
+          "/.well-known/oauth-protected-resource": {"Proxy": "http://agenteemplacamentos-mcp:8000/.well-known/oauth-protected-resource"},
+          "/.well-known/oauth-authorization-server": {"Proxy": "http://agenteemplacamentos-mcp:8000/.well-known/oauth-authorization-server"}}}},
+       "AllowFunnel": {"$${TS_CERT_DOMAIN}:443": true}}
 
 networks:
   agenteemplacamentos_net:

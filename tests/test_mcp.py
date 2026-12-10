@@ -255,6 +255,23 @@ async def test_descoberta_tambem_na_raiz_do_well_known(app):
         assert raiz.json()["resource"] == URL + "/mcp"
 
 
+async def test_metadados_do_servidor_oauth_anunciam_cliente_publico(app):
+    # o ChatGPT registra cliente publico (sem segredo, com PKCE); o SDK aceita, entao o metadado precisa dizer
+    async with _cliente(app) as c:
+        asm = (await c.get("/.well-known/oauth-authorization-server")).json()
+        assert "none" in asm["token_endpoint_auth_methods_supported"]
+        assert {"client_secret_post", "client_secret_basic"} <= set(asm["token_endpoint_auth_methods_supported"])
+
+
+async def test_metadados_do_servidor_oauth_tambem_no_caminho_do_recurso(app):
+    # alguns clientes montam a descoberta a partir do recurso (/mcp), no formato da RFC 8414 com caminho
+    async with _cliente(app) as c:
+        base = await c.get("/.well-known/oauth-authorization-server")
+        for alias in ("/.well-known/oauth-authorization-server/mcp", "/.well-known/oauth-authorization-server/"):
+            r = await c.get(alias)
+            assert r.status_code == 200 and r.json() == base.json(), alias
+
+
 async def test_so_post_chega_ao_mcp(app):
     async with _cliente(app) as c:
         tok, _ = await _token(c)
